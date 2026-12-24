@@ -105,6 +105,7 @@ def birthday_job():
 
 
 INTERNSHIP_CTA = "Check out other resources (jobright.ai) to find out more!"
+UNSUBSCRIBE_FOOTER = "\n\n_Type `internship unsubscribe` to stop receiving internship alerts._"
 CATEGORY_LABELS = {c["key"]: c["label"] for c in CATEGORIES}
 
 
@@ -183,6 +184,8 @@ def internship_digest_job():
                 f"There weren't any new {category_names} roles in the list I checked today! "
                 + INTERNSHIP_CTA
             )
+
+        digest_text += UNSUBSCRIBE_FOOTER
 
         try:
             dm = app.client.conversations_open(users=user_id)
