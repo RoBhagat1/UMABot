@@ -217,6 +217,63 @@ def handle_internship_reply(message, say):
             conn.close()
 
 
+DEFAULT_ANNOUNCEMENT = (
+    "📋 Heads up: type `internship unsubscribe` here anytime to stop receiving internship alerts."
+)
+
+
+def _subscribed_user_ids(cur):
+    cur.execute(
+        "SELECT DISTINCT user_id FROM internship_subscriptions WHERE status = 'subscribed'"
+    )
+    return [row[0] for row in cur.fetchall()]
+
+
+def handle_internship_announce_command(message, say, client):
+    if message['user'] != ADMIN_USER_ID:
+        say("Sorry, only the designated admin can run internship announce.")
+        return
+
+    custom_text = re.sub(r"^internship announce", "", message['text'], flags=re.IGNORECASE).strip()
+    text = custom_text or DEFAULT_ANNOUNCEMENT
+
+    conn = None
+    cur = None
+    try:
+        conn = _db_connect()
+        cur = conn.cursor()
+        user_ids = _subscribed_user_ids(cur)
+    except (Exception, psycopg2.DatabaseError) as error:
+        print(f"🔴 Error loading subscribers for internship announce: {error}")
+        say("Sorry, something went wrong loading subscribers.")
+        return
+    finally:
+        if cur is not None:
+            cur.close()
+        if conn is not None:
+            conn.close()
+
+    sent, failed = 0, 0
+    for user_id in user_ids:
+        try:
+            dm = client.conversations_open(users=user_id)
+            client.chat_postMessage(channel=dm['channel']['id'], text=text)
+            sent += 1
+        except Exception as dm_error:
+            failed += 1
+            print(f"🔴 Error sending internship announcement to {user_id}: {dm_error}")
+
+    summary = f"Internship announcement sent to {sent} subscriber(s)."
+    if failed:
+        summary += f" {failed} failed (see logs)."
+    say(summary)
+
+
+@app.message(re.compile(r"^internship announce", re.IGNORECASE))
+def handle_internship_announce_message(message, say, client):
+    handle_internship_announce_command(message, say, client)
+
+
 @app.message(re.compile(r"^internship unsubscribe\s*$", re.IGNORECASE))
 def handle_internship_unsubscribe(message, say):
     user_id = message['user']
