@@ -147,3 +147,13 @@ def test_must_meet_respects_max():
     r = run_max({"A": 1, "B": 1}, ["X", "Y"], {"X": 1}, must_meet=[("A", "X"), ("B", "X")])
     assert ("B", "X") in r.skipped_meets
     assert ("A", "X") in r.pairs and ("B", "Y") in r.pairs
+
+
+def test_format_dms_for_everyone_paired():
+    from umhey_logic import format_dms
+    dms = format_dms([("A", "X"), ("A", "Y"), ("B", "X")], "Jan 4")
+    assert set(dms) == {"A", "B", "X", "Y"}
+    assert "<@X>" in dms["A"] and "<@Y>" in dms["A"]
+    assert "<@A>" in dms["X"] and "<@B>" in dms["X"]
+    assert "<@A>" in dms["Y"] and "<@B>" not in dms["Y"]
+    assert "Jan 4" in dms["A"]

@@ -116,6 +116,28 @@ def format_post(pairs: List[Pair], label: str) -> str:
     return "\n".join(lines)
 
 
+def format_dms(pairs: List[Pair], label: str) -> Dict[str, str]:
+    """A DM for everyone paired this week, keyed by user id."""
+    as_new: Dict[str, List[str]] = {}
+    as_old: Dict[str, List[str]] = {}
+    for n, o in pairs:
+        as_new.setdefault(n, []).append(o)
+        as_old.setdefault(o, []).append(n)
+
+    def names(ids):
+        return ", ".join(f"<@{u}>" for u in ids)
+
+    dms = {}
+    for n, olds in as_new.items():
+        dms[n] = (f":coffee: Your umheys for the week of {label}: {names(olds)}. "
+                  "Reach out and set up a time to grab coffee!")
+    for o, news in as_old.items():
+        dms[o] = (f":coffee: You're an umhey this week ({label}) for {names(news)}, "
+                  "who " + ("is" if len(news) == 1 else "are") +
+                  " new to UMA. Reach out and set up a time to grab coffee!")
+    return dms
+
+
 def format_preview(result: PairingResult, label: str) -> str:
     lines = [f"*Preview: umheys for the week of {label}* ({len(result.pairs)} pairs)"]
     lines += _pair_lines(result.pairs) or ["(no pairs)"]

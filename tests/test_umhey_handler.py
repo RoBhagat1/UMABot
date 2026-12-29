@@ -36,8 +36,14 @@ def h(monkeypatch):
 
 
 class Client:
-    def __init__(self):
+    def __init__(self, unreachable=()):
         self.posts = []
+        self.unreachable = set(unreachable)
+
+    def conversations_open(self, users):
+        if users in self.unreachable:
+            raise RuntimeError("cannot_dm_bot")
+        return {"channel": {"id": "D" + users}}
 
     def chat_postMessage(self, **k):
         self.posts.append(k)
@@ -54,10 +60,11 @@ def test_failed_save_does_not_allow_double_post(h, monkeypatch):
     said, client = [], Client()
     dm(h, "umhey generate", said, client)
     dm(h, "umhey post", said, client)
-    assert len(client.posts) == 1
-    assert "not saved" in said[-1]
+    channel_posts = [p for p in client.posts if p["channel"] == "C1"]
+    assert len(channel_posts) == 1
+    assert any("not saved" in m for m in said)
     dm(h, "umhey post", said, client)
-    assert len(client.posts) == 1
+    assert len([p for p in client.posts if p["channel"] == "C1"]) == 1
 
 
 @pytest.mark.parametrize("cmd", ["umhey avoid <@A> <@X>", "umhey remove <@X>",
@@ -69,6 +76,16 @@ def test_changes_after_generate_invalidate_preview(h, cmd):
     dm(h, "umhey post", said, client)
     assert client.posts == []
     assert "generate" in said[-1]
+
+
+def test_post_dms_each_paired_person(h, monkeypatch):
+    monkeypatch.setattr(h.store, "save_round", lambda *a: 1)
+    said, client = [], Client(unreachable={"X", "Y"})
+    dm(h, "umhey generate", said, client)
+    dm(h, "umhey post", said, client)
+    channels = [p["channel"] for p in client.posts]
+    assert channels == ["C1", "DA"]  # channel post, then A's DM; the old member can't be DMed
+    assert "Posted" in said[-2] and "DMed 1 of 2" in said[-1] and "<@" in said[-1]
 
 
 def test_channel_help_points_to_dm(h):

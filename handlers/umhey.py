@@ -300,7 +300,7 @@ def _handle_post(conn, say, client, user_id):
         print(f"🔴 Error posting umheys: {e}")
         say(f"Couldn't post — is UMABot invited to <#{channel_id}>?")
         return
-    pairs = _preview["pairs"]
+    pairs, label = _preview["pairs"], _preview["label"]
     _preview = None  # posted: never allow the same preview to post twice
     try:
         store.save_round(conn, user_id, pairs)
@@ -308,5 +308,22 @@ def _handle_post(conn, say, client, user_id):
         print(f"🔴 Umheys posted but not saved to history: {e}")
         say(f"Posted {len(pairs)} pairs in <#{channel_id}>, but they were not saved to history, "
             "so next week's pairings may repeat some. Don't post again.")
-        return
-    say(f"Posted {len(pairs)} umhey pairs in <#{channel_id}>.")
+    else:
+        say(f"Posted {len(pairs)} umhey pairs in <#{channel_id}>. DMing everyone their pairings...")
+    say(_send_pairing_dms(client, pairs, label))
+
+
+def _send_pairing_dms(client, pairs, label):
+    failed = []
+    dms = logic.format_dms(pairs, label)
+    for uid, text in dms.items():
+        try:
+            dm_channel = client.conversations_open(users=uid)["channel"]["id"]
+            client.chat_postMessage(channel=dm_channel, text=text)
+        except Exception as e:
+            print(f"🔴 Couldn't DM umhey pairing to {uid}: {e}")
+            failed.append(uid)
+    sent = len(dms) - len(failed)
+    if failed:
+        return f"DMed {sent} of {len(dms)} people. Couldn't DM: {_mentions(failed)}"
+    return f"DMed all {sent} people their pairings."
