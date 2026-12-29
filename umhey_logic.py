@@ -89,7 +89,12 @@ def week_label(today: date) -> str:
 
 
 def _pair_lines(pairs: List[Pair]) -> List[str]:
-    return [f"• <@{n}> ↔ <@{o}>" for n, o in pairs]
+    """One line per new member, in order of first appearance: • @new → @old1, @old2"""
+    grouped: Dict[str, List[str]] = {}
+    for n, o in pairs:
+        grouped.setdefault(n, []).append(o)
+    return [f"• <@{n}> → " + ", ".join(f"<@{o}>" for o in olds)
+            for n, olds in grouped.items()]
 
 
 def format_post(pairs: List[Pair], label: str) -> str:
@@ -107,6 +112,6 @@ def format_preview(result: PairingResult, label: str) -> str:
         lines += [f"• <@{n}>: short by {k}" for n, k in result.shortfalls.items()]
     if result.skipped_meets:
         lines.append("\n:warning: Skipped must-meets (avoided, not on the lists, or count already full):")
-        lines += [f"• <@{n}> ↔ <@{o}>" for n, o in result.skipped_meets]
+        lines += [f"• <@{n}> → <@{o}>" for n, o in result.skipped_meets]
     lines.append("\nSend `umhey post` to post these, or `umhey generate` to reshuffle.")
     return "\n".join(lines)

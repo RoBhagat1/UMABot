@@ -231,8 +231,8 @@ def _status_text(state):
         f"Channel: {channel}",
         f"New ({len(new_lines)}): " + (", ".join(new_lines) or "(none)"),
         f"Returning ({len(state['old_ids'])}): {_mentions(state['old_ids'])}",
-        "Must-meet next round: " + (", ".join(f"<@{n}> ↔ <@{o}>" for n, o in state["must_meet"]) or "(none)"),
-        "Avoid: " + (", ".join(f"<@{n}> ↔ <@{o}>" for n, o in sorted(state["avoid"])) or "(none)"),
+        "Must-meet next round: " + (", ".join(f"<@{n}> → <@{o}>" for n, o in state["must_meet"]) or "(none)"),
+        "Avoid: " + (", ".join(f"<@{n}> → <@{o}>" for n, o in sorted(state["avoid"])) or "(none)"),
     ])
 
 

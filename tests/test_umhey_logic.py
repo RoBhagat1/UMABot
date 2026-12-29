@@ -84,8 +84,18 @@ def test_week_label():
 
 def test_format_post_mentions():
     text = format_post([("A", "X")], "Jan 4")
-    assert "<@A> ↔ <@X>" in text
+    assert "<@A> → <@X>" in text
     assert "Jan 4" in text
+
+
+def test_format_groups_by_new_member():
+    pairs = [("A", "X"), ("B", "Y"), ("A", "Y"), ("B", "Z"), ("A", "Z")]
+    for text in (format_post(pairs, "Jan 4"),
+                 format_preview(PairingResult(pairs=pairs), "Jan 4")):
+        assert "• <@A> → <@X>, <@Y>, <@Z>" in text
+        assert "• <@B> → <@Y>, <@Z>" in text
+        assert "↔" not in text
+        assert text.index("<@A> →") < text.index("<@B> →")
 
 
 def test_format_preview_reports_problems():
