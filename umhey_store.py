@@ -141,11 +141,11 @@ def load_state(conn):
     }
 
 
-def save_round(conn, posted_by, pairs):
+def save_round(conn, posted_by, pairs, label=None):
     with conn.cursor() as cur:
         cur.execute(
-            "INSERT INTO umhey_rounds (posted_by) VALUES (%s) RETURNING id",
-            (posted_by,),
+            "INSERT INTO umhey_rounds (posted_by, label) VALUES (%s, %s) RETURNING id",
+            (posted_by, label),
         )
         round_id = cur.fetchone()[0]
         for n, o in pairs:
@@ -159,3 +159,48 @@ def save_round(conn, posted_by, pairs):
             )
     conn.commit()
     return round_id
+
+
+def latest_round(conn):
+    """The most recently posted round with its pairs and which are done, or None."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, posted_at, reminded_at, label FROM umhey_rounds "
+            "ORDER BY posted_at DESC, id DESC LIMIT 1"
+        )
+        row = cur.fetchone()
+        if not row:
+            return None
+        round_id, posted_at, reminded_at, label = row
+        cur.execute(
+            "SELECT new_id, old_id, done_at FROM umhey_pairings WHERE round_id = %s",
+            (round_id,),
+        )
+        rows = cur.fetchall()
+    return {
+        "id": round_id,
+        "posted_at": posted_at,
+        "reminded_at": reminded_at,
+        "label": label or f"round {round_id}",
+        "pairs": [(n, o) for n, o, _ in rows],
+        "done": {(n, o) for n, o, d in rows if d is not None},
+    }
+
+
+def mark_done(conn, round_id, pairs):
+    """Mark pairs done (only ones not already done); returns how many changed."""
+    changed = 0
+    with conn.cursor() as cur:
+        for n, o in pairs:
+            cur.execute(
+                "UPDATE umhey_pairings SET done_at = NOW() "
+                "WHERE round_id = %s AND new_id = %s AND old_id = %s AND done_at IS NULL",
+                (round_id, n, o),
+            )
+            changed += cur.rowcount
+    return changed
+
+
+def mark_reminded(conn, round_id):
+    with conn.cursor() as cur:
+        cur.execute("UPDATE umhey_rounds SET reminded_at = NOW() WHERE id = %s", (round_id,))

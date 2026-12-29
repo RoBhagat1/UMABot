@@ -11,6 +11,7 @@ import handlers.assassin  # noqa: F401 — registers @app listeners
 import handlers.birthday  # noqa: F401 — registers @app listeners
 import handlers.internships  # noqa: F401 — registers @app listeners
 import handlers.umhey  # noqa: F401 — registers @app listeners
+from handlers.umhey import umhey_reminder_job
 
 if __name__ == "__main__":
     setup_database()
@@ -20,6 +21,7 @@ if __name__ == "__main__":
     # scheduler.add_job(daily_bonus_job, 'cron', hour=0, minute=0)
     scheduler.add_job(birthday_job, 'cron', hour=9, minute=45)
     scheduler.add_job(internship_digest_job, 'cron', hour=12, minute=0)
+    scheduler.add_job(umhey_reminder_job, 'cron', day_of_week='wed', hour=12, minute=0)
     # Slack's Socket Mode connection has been observed to silently stop
     # receiving events after some hours, with no crash and no error logged
     # — the process stays "alive" but the bot becomes fully unresponsive.

@@ -163,3 +163,28 @@ def test_no_coffee_wording():
         assert "coffee" not in t.lower()
     assert "hang out" in texts[0]
     assert all("hang out" in t for t in texts[2:])
+
+
+def test_pairs_completed_by_photo():
+    from umhey_logic import pairs_completed_by
+    pairs = [("A", "X"), ("A", "Y"), ("B", "X")]
+    assert pairs_completed_by("A", ["X", "Y", "Q"], pairs) == [("A", "X"), ("A", "Y")]
+    assert pairs_completed_by("X", ["A", "B"], pairs) == [("A", "X"), ("B", "X")]
+    assert pairs_completed_by("Q", ["A", "X"], pairs) == []
+
+
+def test_reminders_for_unfinished_pairs():
+    from umhey_logic import reminders_for
+    pairs = [("A", "X"), ("A", "Y"), ("B", "X")]
+    r = reminders_for(pairs, done={("A", "X")})
+    assert r == {"A": ["Y"], "Y": ["A"], "B": ["X"], "X": ["B"]}
+
+
+def test_format_reminder_and_progress():
+    from umhey_logic import format_progress, format_reminder
+    t = format_reminder(["Y", "Z"], "Week 2", "C1")
+    assert "<@Y>" in t and "<@Z>" in t and "<#C1>" in t and "hang out" in t and "Week 2" in t
+    p = format_progress([("A", "X"), ("A", "Y"), ("B", "X")], {("A", "X")}, "Week 2")
+    assert "1/3" in p and "Week 2" in p
+    assert "• <@A> → ✅ <@X>, ❌ <@Y>" in p
+    assert "• <@B> → ❌ <@X>" in p

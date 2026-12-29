@@ -107,6 +107,9 @@ def setup_database():
             new_id TEXT NOT NULL,
             old_id TEXT NOT NULL
         );""",
+        "ALTER TABLE umhey_pairings ADD COLUMN IF NOT EXISTS done_at TIMESTAMPTZ;",
+        "ALTER TABLE umhey_rounds ADD COLUMN IF NOT EXISTS reminded_at TIMESTAMPTZ;",
+        "ALTER TABLE umhey_rounds ADD COLUMN IF NOT EXISTS label TEXT;",
     ]
     conn = None
     cur = None

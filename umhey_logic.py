@@ -144,3 +144,38 @@ def format_preview(result: PairingResult, label: str) -> str:
         lines += [f"• <@{n}> → <@{o}>" for n, o in result.skipped_meets]
     lines.append("\nSend `umhey post` to post these, or `umhey generate` to reshuffle.")
     return "\n".join(lines)
+
+
+def pairs_completed_by(poster: str, tagged: List[str], pairs: List[Pair]) -> List[Pair]:
+    """Pairs a photo completes: the poster is in the pair and tagged their partner."""
+    tagged_set = set(tagged)
+    return [(n, o) for n, o in pairs
+            if (n == poster and o in tagged_set) or (o == poster and n in tagged_set)]
+
+
+def reminders_for(pairs: List[Pair], done: Set[Pair]) -> Dict[str, List[str]]:
+    """Everyone in an unfinished pair, mapped to the partners they still owe a hangout."""
+    out: Dict[str, List[str]] = {}
+    for n, o in pairs:
+        if (n, o) not in done:
+            out.setdefault(n, []).append(o)
+            out.setdefault(o, []).append(n)
+    return out
+
+
+def format_reminder(partners: List[str], label: str, channel_id: Optional[str]) -> str:
+    who = ", ".join(f"<@{u}>" for u in partners)
+    where = f" in <#{channel_id}>" if channel_id else ""
+    return (f":wave: Reminder: you haven't posted your {label} umhey with {who} yet! "
+            f"Find a time to hang out, then post a photo{where} tagging them.")
+
+
+def format_progress(pairs: List[Pair], done: Set[Pair], label: str) -> str:
+    grouped: Dict[str, List[str]] = {}
+    for n, o in pairs:
+        mark = "✅" if (n, o) in done else "❌"
+        grouped.setdefault(n, []).append(f"{mark} <@{o}>")
+    finished = sum(1 for p in pairs if p in done)
+    lines = [f"*Umhey progress for {label}*: {finished}/{len(pairs)} done"]
+    lines += [f"• <@{n}> → " + ", ".join(items) for n, items in grouped.items()]
+    return "\n".join(lines)

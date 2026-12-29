@@ -48,6 +48,9 @@ class Client:
     def chat_postMessage(self, **k):
         self.posts.append(k)
 
+    def reactions_add(self, **k):
+        self.posts.append({"reaction": k["name"], "channel": k["channel"], "ts": k["timestamp"]})
+
 
 def dm(h, text, said, client):
     h.handle_umhey({"channel_type": "im", "user": "U9", "text": text}, said.append, client)
@@ -168,3 +171,81 @@ def test_week_number_label_and_increment(h, monkeypatch):
     assert settings["week_number"] == "4"
     dm(h, "umhey week 0", said, client)
     assert settings["week_number"] == "4" and "1 to 52" in said[-1]
+
+
+from datetime import datetime, timedelta, timezone
+
+NOW = datetime(2027, 1, 13, 20, 0, tzinfo=timezone.utc)  # a Wednesday, noon PT
+
+
+def fake_round(h, monkeypatch, posted_days_ago=3, reminded=False, done=()):
+    rnd = {"id": 7, "label": "Week 2", "posted_at": NOW - timedelta(days=posted_days_ago),
+           "reminded_at": NOW if reminded else None,
+           "pairs": [("A", "X"), ("A", "Y"), ("B", "X")], "done": set(done)}
+    marked, reminded_ids = [], []
+    monkeypatch.setattr(h.store, "latest_round", lambda c: rnd, raising=False)
+    monkeypatch.setattr(h.store, "mark_done", lambda c, rid, pairs: marked.extend(pairs) or len(pairs), raising=False)
+    monkeypatch.setattr(h.store, "mark_reminded", lambda c, rid: reminded_ids.append(rid), raising=False)
+    return rnd, marked, reminded_ids
+
+
+def photo(user, text, channel="C1"):
+    return {"channel_type": "group", "channel": channel, "user": user, "text": text,
+            "ts": "111.222", "files": [{"id": "F1"}]}
+
+
+def test_photo_matcher(h):
+    assert h.is_umhey_photo(photo("A", "hung out with <@X>!"))
+    assert not h.is_umhey_photo(photo("A", "hung out with <@X>!", channel="C2"))
+    assert not h.is_umhey_photo({**photo("A", "<@X>"), "files": []})
+    assert not h.is_umhey_photo(photo("A", "no tags here"))
+    assert not h.is_umhey_photo({**photo("A", "<@X>"), "bot_id": "B1"})
+
+
+def test_photo_marks_pairs_done_and_reacts(h, monkeypatch):
+    _, marked, _ = fake_round(h, monkeypatch)
+    client = Client()
+    h.handle_umhey_photo(photo("A", "umhey with <@X> and <@Y>"), client)
+    assert marked == [("A", "X"), ("A", "Y")]
+    assert client.posts == [{"reaction": "white_check_mark", "channel": "C1", "ts": "111.222"}]
+
+
+def test_photo_from_non_pair_does_nothing(h, monkeypatch):
+    _, marked, _ = fake_round(h, monkeypatch)
+    client = Client()
+    h.handle_umhey_photo(photo("Q", "with <@X>"), client)
+    assert marked == [] and client.posts == []
+
+
+def test_progress_command(h, monkeypatch):
+    fake_round(h, monkeypatch, done={("A", "X")})
+    said = []
+    dm(h, "umhey progress", said, Client())
+    assert "1/3" in said[-1] and "✅ <@X>" in said[-1]
+
+
+def test_wednesday_reminders(h, monkeypatch):
+    _, _, reminded = fake_round(h, monkeypatch, done={("A", "X")})
+    client = Client()
+    h.send_wednesday_reminders(client, NOW)
+    dms = {p["channel"]: p["text"] for p in client.posts}
+    assert set(dms) == {"DA", "DY", "DB", "DX", "DU05STUG8CRL", "DU9"}
+    assert "<@Y>" in dms["DA"] and "<@X>" not in dms["DA"]
+    assert "hang out" in dms["DB"]
+    assert "1/3" in dms["DU9"] and "1/3" in dms["DU05STUG8CRL"]
+    assert reminded == [7]
+
+
+@pytest.mark.parametrize("kwargs", [{"reminded": True}, {"posted_days_ago": 1}])
+def test_wednesday_reminders_skip(h, monkeypatch, kwargs):
+    _, _, reminded = fake_round(h, monkeypatch, **kwargs)
+    client = Client()
+    h.send_wednesday_reminders(client, NOW)
+    assert client.posts == [] and reminded == []
+
+
+def test_wednesday_all_done_only_summary(h, monkeypatch):
+    fake_round(h, monkeypatch, done={("A", "X"), ("A", "Y"), ("B", "X")})
+    client = Client()
+    h.send_wednesday_reminders(client, NOW)
+    assert {p["channel"] for p in client.posts} == {"DU05STUG8CRL", "DU9"}
