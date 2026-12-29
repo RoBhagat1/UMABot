@@ -152,3 +152,14 @@ def test_format_dms_for_everyone_paired():
     assert "<@A>" in dms["X"] and "<@B>" in dms["X"]
     assert "<@A>" in dms["Y"] and "<@B>" not in dms["Y"]
     assert "Jan 4" in dms["A"]
+
+
+def test_no_coffee_wording():
+    from umhey_logic import format_dms
+    pairs = [("A", "X")]
+    texts = [format_post(pairs, "Week 1"), format_preview(PairingResult(pairs=pairs), "Week 1")]
+    texts += list(format_dms(pairs, "Week 1").values())
+    for t in texts:
+        assert "coffee" not in t.lower()
+    assert "hang out" in texts[0]
+    assert all("hang out" in t for t in texts[2:])

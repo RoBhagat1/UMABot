@@ -1,4 +1,4 @@
-"""Pure logic for umheys (UMA coffee chats): parsing and weekly pairing.
+"""Pure logic for umheys (UMA hangouts): parsing and weekly pairing.
 
 No Slack, bot, or database imports here, so it can be unit-tested directly.
 """
@@ -104,9 +104,9 @@ def _pair_lines(pairs: List[Pair]) -> List[str]:
 
 
 def format_post(pairs: List[Pair], label: str) -> str:
-    lines = [f":coffee: *Umheys for {label}*"]
+    lines = [f":wave: *Umheys for {label}*"]
     lines += _pair_lines(pairs)
-    lines.append("Reach out and grab a coffee this week!")
+    lines.append("Reach out and find a time to hang out this week!")
     return "\n".join(lines)
 
 
@@ -123,12 +123,12 @@ def format_dms(pairs: List[Pair], label: str) -> Dict[str, str]:
 
     dms = {}
     for n, olds in as_new.items():
-        dms[n] = (f":coffee: Your umheys for {label}: {names(olds)}. "
-                  "Reach out and set up a time to grab coffee!")
+        dms[n] = (f":wave: Your umheys for {label}: {names(olds)}. "
+                  "Reach out and find a time to hang out!")
     for o, news in as_old.items():
-        dms[o] = (f":coffee: You're an umhey this week ({label}) for {names(news)}, "
+        dms[o] = (f":wave: You're an umhey this week ({label}) for {names(news)}, "
                   "who " + ("is" if len(news) == 1 else "are") +
-                  " new to UMA. Reach out and set up a time to grab coffee!")
+                  " new to UMA. Reach out and find a time to hang out!")
     return dms
 
 

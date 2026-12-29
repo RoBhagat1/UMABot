@@ -1,4 +1,4 @@
-"""Umheys: weekly coffee-chat pairings between new and returning UMA members.
+"""Umheys: weekly hangout pairings between new and returning UMA members.
 
 All commands are DMs to UMABot that start with `umhey`. Rohan (ADMIN_USER_ID)
 grants coordinator access; coordinators manage lists and post pairings.
