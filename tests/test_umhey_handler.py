@@ -249,3 +249,20 @@ def test_wednesday_all_done_only_summary(h, monkeypatch):
     client = Client()
     h.send_wednesday_reminders(client, NOW)
     assert {p["channel"] for p in client.posts} == {"DU05STUG8CRL", "DU9"}
+
+
+def test_manual_remind_sends_now_without_marking(h, monkeypatch):
+    # posted 1 hour ago and already reminded: the manual command still sends
+    _, _, reminded = fake_round(h, monkeypatch, posted_days_ago=0.04, reminded=True, done={("A", "X")})
+    said, client = [], Client()
+    dm(h, "umhey remind", said, client)
+    assert {p["channel"] for p in client.posts} == {"DA", "DY", "DB", "DX"}
+    assert reminded == []  # Wednesday's automatic reminder still runs
+    assert "Sent reminders to 4" in said[-1] and "1/3" in said[-1]
+
+
+def test_manual_remind_requires_coordinator(h, monkeypatch):
+    fake_round(h, monkeypatch)
+    said, client = [], Client()
+    h.handle_umhey({"channel_type": "im", "user": "U0", "text": "umhey remind"}, said.append, client)
+    assert client.posts == [] and "coordinators" in said[-1]

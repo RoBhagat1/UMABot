@@ -18,7 +18,8 @@ import umhey_store as store
 MAX_COUNT = 5
 # Commands that change lists or preferences, which makes any preview stale.
 MUTATING = {"new", "old", "remove", "count", "max", "meet", "avoid", "unavoid", "week"}
-COMMANDS = MUTATING | {"help", "admin", "admins", "channel", "status", "generate", "post", "progress"}
+COMMANDS = MUTATING | {"help", "admin", "admins", "channel", "status", "generate", "post",
+                       "progress", "remind"}
 REMIND_AFTER = timedelta(days=2)
 
 # Last generated preview, waiting for `umhey post`. Lost on restart (the bot
@@ -43,6 +44,7 @@ HELP_TEXT = """*Umhey commands* (DM these to me):
 • `umhey generate`: preview this week's pairings (run again to reshuffle)
 • `umhey post`: post the preview to the umhey channel and DM everyone their pairings
 • `umhey progress`: see which pairs have posted their hangout photo
+• `umhey remind`: DM a reminder now to everyone who hasn't posted yet (Wednesday's still goes out)
 _People check in by posting a photo in the umhey channel tagging their partner. Wednesdays at noon, I DM a reminder to anyone who hasn't._
 *Rohan only*
 • `umhey admin add @person` / `umhey admin remove @person` / `umhey admins`"""
@@ -110,6 +112,27 @@ def _dm(client, user_id, text):
     client.chat_postMessage(channel=channel, text=text)
 
 
+def _send_reminders(conn, client, rnd):
+    """DM everyone in an unfinished pair of rnd; returns a progress summary."""
+    channel_id = store.get_setting(conn, "channel_id")
+    owed = logic.reminders_for(rnd["pairs"], rnd["done"])
+    failed = []
+    for uid, partners in owed.items():
+        try:
+            _dm(client, uid, logic.format_reminder(partners, rnd["label"], channel_id))
+        except Exception as e:
+            print(f"🔴 Couldn't send umhey reminder to {uid}: {e}")
+            failed.append(uid)
+    summary = logic.format_progress(rnd["pairs"], rnd["done"], rnd["label"])
+    if owed:
+        summary += f"\nSent reminders to {len(owed) - len(failed)} people."
+        if failed:
+            summary += f" Couldn't DM: {_mentions(failed)}"
+    else:
+        summary += "\nEveryone's done, so no reminders needed. :tada:"
+    return summary
+
+
 def send_wednesday_reminders(client, now):
     conn = None
     try:
@@ -117,22 +140,7 @@ def send_wednesday_reminders(client, now):
         rnd = store.latest_round(conn)
         if not rnd or rnd["reminded_at"] is not None or now - rnd["posted_at"] < REMIND_AFTER:
             return
-        channel_id = store.get_setting(conn, "channel_id")
-        owed = logic.reminders_for(rnd["pairs"], rnd["done"])
-        failed = []
-        for uid, partners in owed.items():
-            try:
-                _dm(client, uid, logic.format_reminder(partners, rnd["label"], channel_id))
-            except Exception as e:
-                print(f"🔴 Couldn't send umhey reminder to {uid}: {e}")
-                failed.append(uid)
-        summary = logic.format_progress(rnd["pairs"], rnd["done"], rnd["label"])
-        if owed:
-            summary += f"\nSent Wednesday reminders to {len(owed) - len(failed)} people."
-            if failed:
-                summary += f" Couldn't DM: {_mentions(failed)}"
-        else:
-            summary += "\nEveryone's done, so no reminders needed. :tada:"
+        summary = _send_reminders(conn, client, rnd)
         for admin in dict.fromkeys([ADMIN_USER_ID] + store.list_admins(conn)):
             try:
                 _dm(client, admin, summary)
@@ -326,6 +334,10 @@ def _handle_one(message, say, client):
             rnd = store.latest_round(conn)
             say(logic.format_progress(rnd["pairs"], rnd["done"], rnd["label"]) if rnd
                 else "No umheys posted yet.")
+
+        elif sub == "remind":
+            rnd = store.latest_round(conn)
+            say(_send_reminders(conn, client, rnd) if rnd else "No umheys posted yet.")
 
         elif sub == "generate":
             _handle_generate(conn, say)
