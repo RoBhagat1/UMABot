@@ -96,3 +96,19 @@ def test_casual_channel_chatter_ignored(h):
     for text in ("umhey with sasha was fun!", "umhey"):
         h.handle_umhey({"channel_type": "channel", "user": "U9", "text": text}, said.append, Client())
     assert said == []
+
+
+def test_multiple_command_lines_in_one_message(h, monkeypatch):
+    calls = []
+    monkeypatch.setattr(h.store, "set_members", lambda conn, ids, role: calls.append((ids, role)))
+    said = []
+    dm(h, "umhey new <@A> <@B>\numhey old <@X> <@Y>", said, Client())
+    assert calls == [(["A", "B"], "new"), (["X", "Y"], "old")]
+    assert len(said) == 2
+
+
+def test_continuation_line_belongs_to_previous_command(h, monkeypatch):
+    calls = []
+    monkeypatch.setattr(h.store, "set_members", lambda conn, ids, role: calls.append((ids, role)))
+    dm(h, "umhey new <@A>\n<@B> <@C>", [], Client())
+    assert calls == [(["A", "B", "C"], "new")]

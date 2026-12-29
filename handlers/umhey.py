@@ -52,8 +52,28 @@ def _mentions(ids):
     return ", ".join(f"<@{u}>" for u in ids) if ids else "(none)"
 
 
+COMMAND_LINE = re.compile(r"^\s*umhey\b", re.IGNORECASE)
+
+
+def split_commands(text):
+    """Split a message into umhey commands: each line starting with `umhey`
+    begins a new command; other lines continue the previous one."""
+    chunks = []
+    for line in (text or "").splitlines():
+        if COMMAND_LINE.match(line) or not chunks:
+            chunks.append(line)
+        else:
+            chunks[-1] += " " + line
+    return chunks or [""]
+
+
 @app.message(re.compile(r"^\s*umhey\b", re.IGNORECASE))
 def handle_umhey(message, say, client):
+    for chunk in split_commands(message.get("text", "")):
+        _handle_one({**message, "text": chunk}, say, client)
+
+
+def _handle_one(message, say, client):
     global _preview
     if "bot_id" in message or "user" not in message:
         return
