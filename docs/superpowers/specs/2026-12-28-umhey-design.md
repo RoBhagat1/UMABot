@@ -118,3 +118,23 @@ it tells the coordinator so.
 - Rohan is always an admin, and is the only one who can add or remove coordinators.
 - Only new↔returning pairings.
 - Anyone can be on only one list at a time (adding someone to `old` moves them out of `new`).
+
+---
+
+## Addendum (2026-12-28): week numbers, check-ins, Wednesday reminders
+
+Approved by Rohan in conversation.
+
+- **Wording:** umheys are "hang out", not coffee, everywhere (posts, DMs, help, reminders).
+- **Week numbers:** `umhey week N` sets the label ("Week N"), and each successful post advances it.
+- **Photo check-in:** in the configured umhey channel, a message with a file that @mentions someone the poster
+  was paired with in the latest round marks that pair done and gets a ✅ reaction. One photo can complete
+  several pairs. The poster must be in the pair. Captions that start with "umhey" still count. Captions with
+  the word "spot" are taken by the spot listener first (known limitation).
+- **Reminder:** Wednesdays at 12:00 PT. For the latest round, if it was posted at least 2 days earlier and
+  has not been reminded yet, DM both people in every unfinished pair. Rohan and the coordinators get a summary
+  of done (✅) and not done (❌). It runs at most once per round.
+- **`umhey progress`:** coordinators can see the same done/not-done list at any time.
+- **Data:** `umhey_pairings.done_at`, `umhey_rounds.reminded_at`, and `umhey_rounds.label`
+  (all added with `ADD COLUMN IF NOT EXISTS`).
+- **Risk:** reading a private channel needs the `message.groups` event and `groups:history`. Check this in #umabot-test.
