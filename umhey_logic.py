@@ -2,6 +2,7 @@
 
 No Slack, bot, or database imports here, so it can be unit-tested directly.
 """
+import math
 import random
 import re
 from dataclasses import dataclass, field
@@ -56,6 +57,11 @@ def make_pairings(new_counts: Dict[str, int], old_ids: List[str],
         else:
             add(n, o)
 
+    # Cap each returning member's load this round so a newly added (never-met)
+    # returning member doesn't absorb every new member at once.
+    total = sum(new_counts.values())
+    cap = math.ceil(total / len(old_ids)) if old_ids else 0
+
     order = list(new_counts)
     rng.shuffle(order)
     active = [n for n in order if have[n] < new_counts[n]]
@@ -65,7 +71,7 @@ def make_pairings(new_counts: Dict[str, int], old_ids: List[str],
             eligible = [o for o in old_ids if (n, o) not in paired and (n, o) not in avoid]
             if not eligible:
                 continue
-            best = min(eligible, key=lambda o: (history.get((n, o), 0), load[o], rng.random()))
+            best = min(eligible, key=lambda o: (load[o] >= cap, history.get((n, o), 0), load[o], rng.random()))
             add(n, best)
             if have[n] < new_counts[n]:
                 still.append(n)

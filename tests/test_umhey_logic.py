@@ -94,3 +94,13 @@ def test_format_preview_reports_problems():
     assert "<@A>" in text
     assert "short by 2" in text
     assert "<@B>" in text and "<@Y>" in text
+
+
+def test_new_old_member_not_overloaded():
+    new = {n: 1 for n in "ABCDEF"}
+    history = {(n, o): 1 for n in "ABCDEF" for o in "XYZ"}
+    for seed in range(10):
+        r = run(new, ["X", "Y", "Z", "W"], history=history, seed=seed)
+        loads = [sum(1 for _, o in r.pairs if o == x) for x in "XYZW"]
+        assert len(r.pairs) == 6
+        assert max(loads) <= 2  # ceil(6 / 4)

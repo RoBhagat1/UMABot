@@ -17,6 +17,8 @@ import umhey_logic as logic
 import umhey_store as store
 
 MAX_COUNT = 5
+# Commands that change lists or preferences, which makes any preview stale.
+MUTATING = {"new", "old", "remove", "count", "meet", "avoid", "unavoid"}
 PT = pytz.timezone("America/Los_Angeles")
 
 # Last generated preview, waiting for `umhey post`. Lost on restart (the bot
@@ -51,6 +53,7 @@ def _mentions(ids):
 
 @app.message(re.compile(r"^\s*umhey\b", re.IGNORECASE))
 def handle_umhey(message, say, client):
+    global _preview
     if message.get("channel_type") != "im" or "bot_id" in message or "user" not in message:
         return
     user_id = message["user"]
@@ -78,6 +81,10 @@ def handle_umhey(message, say, client):
         if not _is_coordinator(conn, user_id):
             say("Only umhey coordinators can do that.")
             return
+
+        if sub in MUTATING and _preview is not None:
+            _preview = None
+            say("(The last preview was cleared because the lists changed. Run `umhey generate` again before posting.)")
 
         if sub in ("new", "old"):
             if not ids:
@@ -231,7 +238,13 @@ def _handle_post(conn, say, client, user_id):
         print(f"🔴 Error posting umheys: {e}")
         say(f"Couldn't post — is UMABot invited to <#{channel_id}>?")
         return
-    store.save_round(conn, user_id, _preview["pairs"])
-    count = len(_preview["pairs"])
-    _preview = None
-    say(f"Posted {count} umhey pairs in <#{channel_id}>.")
+    pairs = _preview["pairs"]
+    _preview = None  # posted: never allow the same preview to post twice
+    try:
+        store.save_round(conn, user_id, pairs)
+    except Exception as e:
+        print(f"🔴 Umheys posted but not saved to history: {e}")
+        say(f"Posted {len(pairs)} pairs in <#{channel_id}>, but they were not saved to history, "
+            "so next week's pairings may repeat some. Don't post again.")
+        return
+    say(f"Posted {len(pairs)} umhey pairs in <#{channel_id}>.")

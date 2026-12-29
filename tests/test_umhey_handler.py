@@ -1,0 +1,71 @@
+import sys
+import types
+
+import pytest
+
+
+@pytest.fixture
+def h(monkeypatch):
+    class App:
+        def message(self, *a, **k):
+            return lambda f: f
+    bot = types.ModuleType("bot"); bot.app = App(); bot.BOT_USER_ID = "B"
+    pg = types.ModuleType("psycopg2")
+
+    class Conn:
+        def commit(self): pass
+        def close(self): pass
+    pg.connect = lambda url: Conn()
+    tz = types.ModuleType("pytz"); tz.timezone = lambda z: None
+    monkeypatch.setitem(sys.modules, "bot", bot)
+    monkeypatch.setitem(sys.modules, "psycopg2", pg)
+    monkeypatch.setitem(sys.modules, "pytz", tz)
+    sys.modules.pop("handlers.umhey", None)
+    import handlers.umhey as mod
+    state = {"count_overrides": {}, "new_counts": {"A": 1}, "channel_id": "C1",
+             "default_count": 1, "old_ids": ["X", "Y"], "must_meet": [],
+             "avoid": set(), "history": {}}
+    monkeypatch.setattr(mod.store, "list_admins", lambda c: ["U9"])
+    monkeypatch.setattr(mod.store, "load_state", lambda c: state)
+    monkeypatch.setattr(mod.store, "get_setting", lambda c, k, d=None: {"channel_id": "C1"}.get(k, d))
+    monkeypatch.setattr(mod.store, "get_role", lambda c, u: {"A": "new", "X": "old", "Y": "old"}.get(u))
+    for name in ("add_pref", "remove_pref", "set_members", "remove_member", "set_count", "set_setting"):
+        monkeypatch.setattr(mod.store, name, lambda *a, **k: True)
+    yield mod
+    sys.modules.pop("handlers.umhey", None)
+
+
+class Client:
+    def __init__(self):
+        self.posts = []
+
+    def chat_postMessage(self, **k):
+        self.posts.append(k)
+
+
+def dm(h, text, said, client):
+    h.handle_umhey({"channel_type": "im", "user": "U9", "text": text}, said.append, client)
+
+
+def test_failed_save_does_not_allow_double_post(h, monkeypatch):
+    def boom(*a):
+        raise RuntimeError("db down")
+    monkeypatch.setattr(h.store, "save_round", boom)
+    said, client = [], Client()
+    dm(h, "umhey generate", said, client)
+    dm(h, "umhey post", said, client)
+    assert len(client.posts) == 1
+    assert "not saved" in said[-1]
+    dm(h, "umhey post", said, client)
+    assert len(client.posts) == 1
+
+
+@pytest.mark.parametrize("cmd", ["umhey avoid <@A> <@X>", "umhey remove <@X>",
+                                 "umhey old <@Y>", "umhey count 2", "umhey meet <@A> <@Y>"])
+def test_changes_after_generate_invalidate_preview(h, cmd):
+    said, client = [], Client()
+    dm(h, "umhey generate", said, client)
+    dm(h, cmd, said, client)
+    dm(h, "umhey post", said, client)
+    assert client.posts == []
+    assert "generate" in said[-1]
