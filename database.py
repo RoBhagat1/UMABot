@@ -76,6 +76,38 @@ def setup_database():
         sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     """
+    umhey_tables_commands = [
+        """CREATE TABLE IF NOT EXISTS umhey_admins (
+            user_id TEXT PRIMARY KEY,
+            added_by TEXT NOT NULL,
+            added_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );""",
+        """CREATE TABLE IF NOT EXISTS umhey_members (
+            user_id TEXT PRIMARY KEY,
+            role TEXT NOT NULL CHECK (role IN ('new', 'old')),
+            weekly_count INTEGER
+        );""",
+        """CREATE TABLE IF NOT EXISTS umhey_settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );""",
+        """CREATE TABLE IF NOT EXISTS umhey_prefs (
+            new_id TEXT NOT NULL,
+            old_id TEXT NOT NULL,
+            kind TEXT NOT NULL CHECK (kind IN ('meet', 'avoid')),
+            PRIMARY KEY (new_id, old_id, kind)
+        );""",
+        """CREATE TABLE IF NOT EXISTS umhey_rounds (
+            id SERIAL PRIMARY KEY,
+            posted_by TEXT NOT NULL,
+            posted_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );""",
+        """CREATE TABLE IF NOT EXISTS umhey_pairings (
+            round_id INTEGER NOT NULL REFERENCES umhey_rounds(id),
+            new_id TEXT NOT NULL,
+            old_id TEXT NOT NULL
+        );""",
+    ]
     conn = None
     cur = None
     try:
@@ -93,6 +125,8 @@ def setup_database():
         cur.execute(internship_subscriptions_table_command)
         cur.execute(internship_ask_pending_table_command)
         cur.execute(sent_internship_listings_table_command)
+        for command in umhey_tables_commands:
+            cur.execute(command)
         conn.commit()
         print("✅ All database tables are ready.")
     except (Exception, psycopg2.DatabaseError) as error:

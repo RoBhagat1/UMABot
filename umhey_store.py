@@ -1,0 +1,143 @@
+"""Postgres access for umheys. Every function takes an open psycopg2 connection.
+
+Only save_round commits; callers commit after other mutating calls.
+"""
+
+DEFAULT_COUNT = 1
+
+
+def add_admin(conn, user_id, added_by):
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO umhey_admins (user_id, added_by) VALUES (%s, %s) "
+            "ON CONFLICT (user_id) DO NOTHING",
+            (user_id, added_by),
+        )
+
+
+def remove_admin(conn, user_id):
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM umhey_admins WHERE user_id = %s", (user_id,))
+        return cur.rowcount > 0
+
+
+def list_admins(conn):
+    with conn.cursor() as cur:
+        cur.execute("SELECT user_id FROM umhey_admins ORDER BY added_at")
+        return [row[0] for row in cur.fetchall()]
+
+
+def set_members(conn, user_ids, role):
+    with conn.cursor() as cur:
+        for uid in user_ids:
+            cur.execute(
+                "INSERT INTO umhey_members (user_id, role) VALUES (%s, %s) "
+                "ON CONFLICT (user_id) DO UPDATE SET role = EXCLUDED.role",
+                (uid, role),
+            )
+
+
+def remove_member(conn, user_id):
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM umhey_members WHERE user_id = %s", (user_id,))
+        return cur.rowcount > 0
+
+
+def get_setting(conn, key, default=None):
+    with conn.cursor() as cur:
+        cur.execute("SELECT value FROM umhey_settings WHERE key = %s", (key,))
+        row = cur.fetchone()
+        return row[0] if row else default
+
+
+def set_setting(conn, key, value):
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO umhey_settings (key, value) VALUES (%s, %s) "
+            "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+            (key, str(value)),
+        )
+
+
+def set_count(conn, user_id, n):
+    """user_id None sets the default count; otherwise a per-member override.
+
+    Returns False if user_id is given but isn't a member.
+    """
+    if user_id is None:
+        set_setting(conn, "default_count", n)
+        return True
+    with conn.cursor() as cur:
+        cur.execute(
+            "UPDATE umhey_members SET weekly_count = %s WHERE user_id = %s",
+            (n, user_id),
+        )
+        return cur.rowcount > 0
+
+
+def add_pref(conn, new_id, old_id, kind):
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO umhey_prefs (new_id, old_id, kind) VALUES (%s, %s, %s) "
+            "ON CONFLICT DO NOTHING",
+            (new_id, old_id, kind),
+        )
+
+
+def remove_pref(conn, new_id, old_id, kind):
+    with conn.cursor() as cur:
+        cur.execute(
+            "DELETE FROM umhey_prefs WHERE new_id = %s AND old_id = %s AND kind = %s",
+            (new_id, old_id, kind),
+        )
+        return cur.rowcount > 0
+
+
+def get_role(conn, user_id):
+    with conn.cursor() as cur:
+        cur.execute("SELECT role FROM umhey_members WHERE user_id = %s", (user_id,))
+        row = cur.fetchone()
+        return row[0] if row else None
+
+
+def load_state(conn):
+    default_count = int(get_setting(conn, "default_count", DEFAULT_COUNT))
+    with conn.cursor() as cur:
+        cur.execute("SELECT user_id, role, weekly_count FROM umhey_members ORDER BY user_id")
+        members = cur.fetchall()
+        cur.execute("SELECT new_id, old_id, kind FROM umhey_prefs ORDER BY new_id, old_id")
+        prefs = cur.fetchall()
+        cur.execute("SELECT new_id, old_id, COUNT(*) FROM umhey_pairings GROUP BY new_id, old_id")
+        history = {(n, o): c for n, o, c in cur.fetchall()}
+    return {
+        "new_counts": {uid: (wc if wc is not None else default_count)
+                       for uid, role, wc in members if role == "new"},
+        "count_overrides": {uid: wc for uid, role, wc in members
+                            if role == "new" and wc is not None},
+        "old_ids": [uid for uid, role, _ in members if role == "old"],
+        "must_meet": [(n, o) for n, o, k in prefs if k == "meet"],
+        "avoid": {(n, o) for n, o, k in prefs if k == "avoid"},
+        "history": history,
+        "channel_id": get_setting(conn, "channel_id"),
+        "default_count": default_count,
+    }
+
+
+def save_round(conn, posted_by, pairs):
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO umhey_rounds (posted_by) VALUES (%s) RETURNING id",
+            (posted_by,),
+        )
+        round_id = cur.fetchone()[0]
+        for n, o in pairs:
+            cur.execute(
+                "INSERT INTO umhey_pairings (round_id, new_id, old_id) VALUES (%s, %s, %s)",
+                (round_id, n, o),
+            )
+            cur.execute(
+                "DELETE FROM umhey_prefs WHERE new_id = %s AND old_id = %s AND kind = 'meet'",
+                (n, o),
+            )
+    conn.commit()
+    return round_id
