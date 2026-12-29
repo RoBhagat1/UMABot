@@ -69,3 +69,23 @@ def test_changes_after_generate_invalidate_preview(h, cmd):
     dm(h, "umhey post", said, client)
     assert client.posts == []
     assert "generate" in said[-1]
+
+
+def test_channel_help_points_to_dm(h):
+    said = []
+    h.handle_umhey({"channel_type": "channel", "user": "U9", "text": "umhey help"}, said.append, Client())
+    assert len(said) == 1 and "DM" in said[0] and "umhey generate" in said[0]
+
+
+def test_channel_command_redirects_without_acting(h, monkeypatch):
+    calls = []
+    monkeypatch.setattr(h.store, "set_members", lambda *a: calls.append(a))
+    said = []
+    h.handle_umhey({"channel_type": "channel", "user": "U9", "text": "umhey new <@A>"}, said.append, Client())
+    assert calls == [] and len(said) == 1 and "DM me" in said[0]
+
+
+def test_bot_messages_ignored_everywhere(h):
+    said = []
+    h.handle_umhey({"channel_type": "channel", "user": "U9", "bot_id": "B1", "text": "umhey help"}, said.append, Client())
+    assert said == []

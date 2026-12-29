@@ -54,12 +54,19 @@ def _mentions(ids):
 @app.message(re.compile(r"^\s*umhey\b", re.IGNORECASE))
 def handle_umhey(message, say, client):
     global _preview
-    if message.get("channel_type") != "im" or "bot_id" in message or "user" not in message:
+    if "bot_id" in message or "user" not in message:
         return
     user_id = message["user"]
     text = message.get("text", "")
     words = text.split()
     sub = words[1].lower() if len(words) > 1 else "help"
+    if message.get("channel_type") != "im":
+        # Keep member lists and preferences out of public channels.
+        if sub == "help":
+            say(HELP_TEXT + "\n\n_Send these to me in a DM, not in a channel._")
+        else:
+            say("DM me umhey commands so the member lists stay private.")
+        return
     arg = words[2].lower() if len(words) > 2 else ""
     ids = logic.extract_user_ids(text)
 
