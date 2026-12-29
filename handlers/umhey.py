@@ -19,6 +19,7 @@ import umhey_store as store
 MAX_COUNT = 5
 # Commands that change lists or preferences, which makes any preview stale.
 MUTATING = {"new", "old", "remove", "count", "meet", "avoid", "unavoid"}
+COMMANDS = MUTATING | {"help", "admin", "admins", "channel", "status", "generate", "post"}
 PT = pytz.timezone("America/Los_Angeles")
 
 # Last generated preview, waiting for `umhey post`. Lost on restart (the bot
@@ -61,7 +62,10 @@ def handle_umhey(message, say, client):
     words = text.split()
     sub = words[1].lower() if len(words) > 1 else "help"
     if message.get("channel_type") != "im":
-        # Keep member lists and preferences out of public channels.
+        # Keep member lists and preferences out of public channels, and stay
+        # quiet on casual chatter like "umhey with sasha was fun!".
+        if len(words) < 2 or sub not in COMMANDS:
+            return
         if sub == "help":
             say(HELP_TEXT + "\n\n_Send these to me in a DM, not in a channel._")
         else:

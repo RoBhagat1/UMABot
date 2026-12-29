@@ -89,3 +89,10 @@ def test_bot_messages_ignored_everywhere(h):
     said = []
     h.handle_umhey({"channel_type": "channel", "user": "U9", "bot_id": "B1", "text": "umhey help"}, said.append, Client())
     assert said == []
+
+
+def test_casual_channel_chatter_ignored(h):
+    said = []
+    for text in ("umhey with sasha was fun!", "umhey"):
+        h.handle_umhey({"channel_type": "channel", "user": "U9", "text": text}, said.append, Client())
+    assert said == []
