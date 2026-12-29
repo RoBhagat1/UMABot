@@ -18,7 +18,7 @@ import umhey_store as store
 
 MAX_COUNT = 5
 # Commands that change lists or preferences, which makes any preview stale.
-MUTATING = {"new", "old", "remove", "count", "meet", "avoid", "unavoid"}
+MUTATING = {"new", "old", "remove", "count", "max", "meet", "avoid", "unavoid"}
 COMMANDS = MUTATING | {"help", "admin", "admins", "channel", "status", "generate", "post"}
 PT = pytz.timezone("America/Los_Angeles")
 
@@ -33,6 +33,8 @@ HELP_TEXT = """*Umhey commands* (DM these to me):
 • `umhey remove @a`: take someone off the lists
 • `umhey count 2`: default umheys per new member per week (1-5)
 • `umhey count @a 1`: set one new member's weekly number
+• `umhey max 2`: most umheys a returning member gets per week (`umhey max off` for no limit)
+• `umhey max @c 3`: set one returning member's limit
 • `umhey meet @new @old`: make sure they're paired next round (one time)
 • `umhey avoid @new @old` / `umhey unavoid @new @old`: never pair them
 • `umhey channel #umhey`: where pairings get posted (invite me there first)
@@ -152,6 +154,29 @@ def _handle_one(message, say, client):
                 conn.commit()
                 say(f"New members will get {n} umhey(s) a week by default.")
 
+        elif sub == "max":
+            nums = [w for w in words[2:] if w.isdigit()]
+            if arg == "off" and not ids:
+                store.delete_setting(conn, "default_max")
+                conn.commit()
+                say("No default limit for returning members now.")
+                return
+            if len(nums) != 1 or not 1 <= int(nums[0]) <= MAX_COUNT or len(ids) > 1:
+                say(f"Use `umhey max N`, `umhey max @person N` (N from 1 to {MAX_COUNT}), or `umhey max off`.")
+                return
+            n = int(nums[0])
+            if ids:
+                if store.get_role(conn, ids[0]) != "old":
+                    say(f"<@{ids[0]}> isn't on the returning member list.")
+                    return
+                store.set_count(conn, ids[0], n)
+                conn.commit()
+                say(f"<@{ids[0]}> will get at most {n} umhey(s) a week.")
+            else:
+                store.set_setting(conn, "default_max", n)
+                conn.commit()
+                say(f"Returning members will get at most {n} umhey(s) a week by default.")
+
         elif sub in ("meet", "avoid", "unavoid"):
             if len(ids) != 2:
                 say(f"Use `umhey {sub} @new_member @returning_member`.")
@@ -220,6 +245,10 @@ def _handle_admin(conn, say, user_id, sub, arg, ids):
 
 def _status_text(state):
     overrides = state["count_overrides"]
+    max_over = state["max_overrides"]
+    old_lines = [f"<@{u}>" + (f" (max {max_over[u]})" if u in max_over else "")
+                 for u in state["old_ids"]]
+    default_max = state["default_max"]
     new_lines = [
         f"<@{u}>" + (f" ({overrides[u]}/wk)" if u in overrides else "")
         for u in state["new_counts"]
@@ -228,9 +257,10 @@ def _status_text(state):
     return "\n".join([
         "*Umhey status*",
         f"Default per new member: {state['default_count']}/week",
+        "Default max per returning member: " + (f"{default_max}/week" if default_max else "no limit"),
         f"Channel: {channel}",
         f"New ({len(new_lines)}): " + (", ".join(new_lines) or "(none)"),
-        f"Returning ({len(state['old_ids'])}): {_mentions(state['old_ids'])}",
+        f"Returning ({len(old_lines)}): " + (", ".join(old_lines) or "(none)"),
         "Must-meet next round: " + (", ".join(f"<@{n}> → <@{o}>" for n, o in state["must_meet"]) or "(none)"),
         "Avoid: " + (", ".join(f"<@{n}> → <@{o}>" for n, o in sorted(state["avoid"])) or "(none)"),
     ])
@@ -245,6 +275,7 @@ def _handle_generate(conn, say):
     result = logic.make_pairings(
         state["new_counts"], state["old_ids"], state["history"],
         state["must_meet"], state["avoid"], random.Random(),
+        old_max=state["old_max"],
     )
     label = logic.week_label(datetime.now(PT).date())
     _preview = {"pairs": result.pairs, "label": label}

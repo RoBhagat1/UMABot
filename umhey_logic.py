@@ -37,12 +37,18 @@ class PairingResult:
 
 def make_pairings(new_counts: Dict[str, int], old_ids: List[str],
                   history: Dict[Pair, int], must_meet: List[Pair],
-                  avoid: Set[Pair], rng: random.Random) -> PairingResult:
+                  avoid: Set[Pair], rng: random.Random,
+                  old_max: Optional[Dict[str, int]] = None) -> PairingResult:
+    """old_max: weekly limit per returning member (missing = no limit)."""
+    old_max = old_max or {}
     result = PairingResult()
     old_set = set(old_ids)
     paired: Set[Pair] = set()
     have = {n: 0 for n in new_counts}
     load = {o: 0 for o in old_ids}
+
+    def has_room(o):
+        return o not in old_max or load[o] < old_max[o]
 
     def add(n, o):
         paired.add((n, o))
@@ -52,7 +58,7 @@ def make_pairings(new_counts: Dict[str, int], old_ids: List[str],
 
     for n, o in must_meet:
         if (n not in new_counts or o not in old_set or (n, o) in avoid
-                or (n, o) in paired or have[n] >= new_counts[n]):
+                or (n, o) in paired or have[n] >= new_counts[n] or not has_room(o)):
             result.skipped_meets.append((n, o))
         else:
             add(n, o)
@@ -62,13 +68,19 @@ def make_pairings(new_counts: Dict[str, int], old_ids: List[str],
     total = sum(new_counts.values())
     cap = math.ceil(total / len(old_ids)) if old_ids else 0
 
-    order = list(new_counts)
-    rng.shuffle(order)
+    # New members with the fewest past umheys pick first, so when returning
+    # members' limits leave too few slots, the same people don't miss out twice.
+    past = {n: 0 for n in new_counts}
+    for (n, _), c in history.items():
+        if n in past:
+            past[n] += c
+    order = sorted(new_counts, key=lambda n: (past[n], rng.random()))
     active = [n for n in order if have[n] < new_counts[n]]
     while active:
         still = []
         for n in active:
-            eligible = [o for o in old_ids if (n, o) not in paired and (n, o) not in avoid]
+            eligible = [o for o in old_ids
+                        if (n, o) not in paired and (n, o) not in avoid and has_room(o)]
             if not eligible:
                 continue
             best = min(eligible, key=lambda o: (load[o] >= cap, history.get((n, o), 0), load[o], rng.random()))
@@ -108,7 +120,8 @@ def format_preview(result: PairingResult, label: str) -> str:
     lines = [f"*Preview: umheys for the week of {label}* ({len(result.pairs)} pairs)"]
     lines += _pair_lines(result.pairs) or ["(no pairs)"]
     if result.shortfalls:
-        lines.append("\n:warning: Not enough eligible returning members for:")
+        lines.append("\n:warning: Not enough eligible returning members for "
+                     "(add returning members or raise `umhey max`):")
         lines += [f"• <@{n}>: short by {k}" for n, k in result.shortfalls.items()]
     if result.skipped_meets:
         lines.append("\n:warning: Skipped must-meets (avoided, not on the lists, or count already full):")

@@ -32,7 +32,11 @@ def set_members(conn, user_ids, role):
         for uid in user_ids:
             cur.execute(
                 "INSERT INTO umhey_members (user_id, role) VALUES (%s, %s) "
-                "ON CONFLICT (user_id) DO UPDATE SET role = EXCLUDED.role",
+                "ON CONFLICT (user_id) DO UPDATE SET role = EXCLUDED.role, "
+            # weekly_count is a new member's count or a returning member's
+            # max, so it resets when someone switches lists.
+            "weekly_count = CASE WHEN umhey_members.role = EXCLUDED.role "
+            "THEN umhey_members.weekly_count ELSE NULL END",
                 (uid, role),
             )
 
@@ -59,8 +63,14 @@ def set_setting(conn, key, value):
         )
 
 
+def delete_setting(conn, key):
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM umhey_settings WHERE key = %s", (key,))
+
+
 def set_count(conn, user_id, n):
-    """user_id None sets the default count; otherwise a per-member override.
+    """Per-member weekly number: a new member's count or a returning member's max.
+    user_id None sets the default new-member count.
 
     Returns False if user_id is given but isn't a member.
     """
@@ -102,6 +112,8 @@ def get_role(conn, user_id):
 
 def load_state(conn):
     default_count = int(get_setting(conn, "default_count", DEFAULT_COUNT))
+    raw_max = get_setting(conn, "default_max")
+    default_max = int(raw_max) if raw_max else None
     with conn.cursor() as cur:
         cur.execute("SELECT user_id, role, weekly_count FROM umhey_members ORDER BY user_id")
         members = cur.fetchall()
@@ -115,6 +127,12 @@ def load_state(conn):
         "count_overrides": {uid: wc for uid, role, wc in members
                             if role == "new" and wc is not None},
         "old_ids": [uid for uid, role, _ in members if role == "old"],
+        "max_overrides": {uid: wc for uid, role, wc in members
+                          if role == "old" and wc is not None},
+        "old_max": {uid: (wc if wc is not None else default_max)
+                    for uid, role, wc in members
+                    if role == "old" and (wc is not None or default_max is not None)},
+        "default_max": default_max,
         "must_meet": [(n, o) for n, o, k in prefs if k == "meet"],
         "avoid": {(n, o) for n, o, k in prefs if k == "avoid"},
         "history": history,

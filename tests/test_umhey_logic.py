@@ -114,3 +114,36 @@ def test_new_old_member_not_overloaded():
         loads = [sum(1 for _, o in r.pairs if o == x) for x in "XYZW"]
         assert len(r.pairs) == 6
         assert max(loads) <= 2  # ceil(6 / 4)
+
+
+def run_max(new_counts, old_ids, old_max, history=None, must_meet=None, seed=0):
+    return make_pairings(new_counts, old_ids, history or {}, must_meet or [],
+                         set(), random.Random(seed), old_max=old_max)
+
+
+def test_max_respected():
+    for seed in range(10):
+        r = run_max({"A": 2, "B": 2}, ["X", "Y"], {"X": 1, "Y": 1}, seed=seed)
+        assert len(r.pairs) == 2
+        assert sum(r.shortfalls.values()) == 2
+        assert sorted(o for _, o in r.pairs) == ["X", "Y"]
+
+
+def test_max_only_limits_listed_members():
+    r = run_max({"A": 1, "B": 1, "C": 1}, ["X", "Y"], {"X": 1})
+    loads = {o: sum(1 for _, oo in r.pairs if oo == o) for o in "XY"}
+    assert loads == {"X": 1, "Y": 2}
+    assert r.shortfalls == {}
+
+
+def test_fewest_past_umheys_get_priority_when_short():
+    for seed in range(20):
+        r = run_max({"A": 1, "B": 1}, ["X"], {"X": 1}, history={("A", "Z"): 2}, seed=seed)
+        assert r.pairs == [("B", "X")]
+        assert r.shortfalls == {"A": 1}
+
+
+def test_must_meet_respects_max():
+    r = run_max({"A": 1, "B": 1}, ["X", "Y"], {"X": 1}, must_meet=[("A", "X"), ("B", "X")])
+    assert ("B", "X") in r.skipped_meets
+    assert ("A", "X") in r.pairs and ("B", "Y") in r.pairs

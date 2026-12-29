@@ -24,7 +24,7 @@ def h(monkeypatch):
     import handlers.umhey as mod
     state = {"count_overrides": {}, "new_counts": {"A": 1}, "channel_id": "C1",
              "default_count": 1, "old_ids": ["X", "Y"], "must_meet": [],
-             "avoid": set(), "history": {}}
+             "avoid": set(), "history": {}, "old_max": {}, "max_overrides": {}, "default_max": None}
     monkeypatch.setattr(mod.store, "list_admins", lambda c: ["U9"])
     monkeypatch.setattr(mod.store, "load_state", lambda c: state)
     monkeypatch.setattr(mod.store, "get_setting", lambda c, k, d=None: {"channel_id": "C1"}.get(k, d))
@@ -112,3 +112,21 @@ def test_continuation_line_belongs_to_previous_command(h, monkeypatch):
     monkeypatch.setattr(h.store, "set_members", lambda conn, ids, role: calls.append((ids, role)))
     dm(h, "umhey new <@A>\n<@B> <@C>", [], Client())
     assert calls == [(["A", "B", "C"], "new")]
+
+
+def test_max_commands(h, monkeypatch):
+    settings, counts, deleted = [], [], []
+    monkeypatch.setattr(h.store, "set_setting", lambda c, k, v: settings.append((k, v)))
+    monkeypatch.setattr(h.store, "delete_setting", lambda c, k: deleted.append(k), raising=False)
+    monkeypatch.setattr(h.store, "set_count", lambda c, u, n: counts.append((u, n)) or True)
+    said = []
+    dm(h, "umhey max 2", said, Client())
+    dm(h, "umhey max <@X> 3", said, Client())
+    dm(h, "umhey max <@A> 3", said, Client())
+    dm(h, "umhey max off", said, Client())
+    dm(h, "umhey max 9", said, Client())
+    assert settings == [("default_max", 2)]
+    assert counts == [("X", 3)]
+    assert "returning" in said[2]
+    assert deleted == ["default_max"]
+    assert "1 to 5" in said[4]
