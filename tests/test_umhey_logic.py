@@ -1,9 +1,8 @@
 import random
-from datetime import date
 
 from umhey_logic import (
     PairingResult, extract_channel_id, extract_user_ids, format_post,
-    format_preview, make_pairings, week_label,
+    format_preview, make_pairings,
 )
 
 
@@ -76,10 +75,6 @@ def test_different_seeds_vary():
     sets = {tuple(sorted(run({"A": 1, "B": 1, "C": 1, "D": 1}, ["W", "X", "Y", "Z"], seed=s).pairs))
             for s in range(1, 11)}
     assert len(sets) >= 2
-
-
-def test_week_label():
-    assert week_label(date(2027, 1, 7)) == "Jan 4"
 
 
 def test_format_post_mentions():

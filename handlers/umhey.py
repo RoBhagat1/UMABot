@@ -6,10 +6,8 @@ grants coordinator access; coordinators manage lists and post pairings.
 import os
 import random
 import re
-from datetime import datetime
 
 import psycopg2
-import pytz
 
 from bot import app
 from config import ADMIN_USER_ID
@@ -18,9 +16,8 @@ import umhey_store as store
 
 MAX_COUNT = 5
 # Commands that change lists or preferences, which makes any preview stale.
-MUTATING = {"new", "old", "remove", "count", "max", "meet", "avoid", "unavoid"}
+MUTATING = {"new", "old", "remove", "count", "max", "meet", "avoid", "unavoid", "week"}
 COMMANDS = MUTATING | {"help", "admin", "admins", "channel", "status", "generate", "post"}
-PT = pytz.timezone("America/Los_Angeles")
 
 # Last generated preview, waiting for `umhey post`. Lost on restart (the bot
 # restarts every 4 hours), in which case the coordinator re-runs generate.
@@ -38,7 +35,8 @@ HELP_TEXT = """*Umhey commands* (DM these to me):
 • `umhey meet @new @old`: make sure they're paired next round (one time)
 • `umhey avoid @new @old` / `umhey unavoid @new @old`: never pair them
 • `umhey channel #umhey`: where pairings get posted (invite me there first)
-• `umhey status`: see lists, counts, preferences and channel
+• `umhey week 1`: set the week number (it goes up by one each time you post; `umhey week` shows it)
+• `umhey status`: see lists, counts, preferences, week and channel
 *Each week*
 • `umhey generate`: preview this week's pairings (run again to reshuffle)
 • `umhey post`: post the preview to the umhey channel
@@ -198,6 +196,19 @@ def _handle_one(message, say, client):
                 else:
                     say(f"<@{new_id}> and <@{old_id}> won't be paired.")
 
+        elif sub == "week":
+            nums = [w for w in words[2:] if w.isdigit()]
+            if not nums:
+                say(f"Next post will be Week {_week_number(conn)}. Change it with `umhey week N`.")
+                return
+            n = int(nums[0])
+            if not 1 <= n <= 52:
+                say("Use `umhey week N`, with N from 1 to 52.")
+                return
+            store.set_setting(conn, "week_number", n)
+            conn.commit()
+            say(f"Next post will be Week {n}.")
+
         elif sub == "channel":
             channel_id = logic.extract_channel_id(text)
             if not channel_id:
@@ -208,7 +219,7 @@ def _handle_one(message, say, client):
             say(f"Pairings will be posted in <#{channel_id}>. Make sure I'm invited there.")
 
         elif sub == "status":
-            say(_status_text(store.load_state(conn)))
+            say(_status_text(store.load_state(conn), _week_number(conn)))
 
         elif sub == "generate":
             _handle_generate(conn, say)
@@ -243,7 +254,12 @@ def _handle_admin(conn, say, user_id, sub, arg, ids):
         say("Use `umhey admin add @person`, `umhey admin remove @person`, or `umhey admins`.")
 
 
-def _status_text(state):
+def _week_number(conn):
+    raw = store.get_setting(conn, "week_number")
+    return int(raw) if raw else 1
+
+
+def _status_text(state, week):
     overrides = state["count_overrides"]
     max_over = state["max_overrides"]
     old_lines = [f"<@{u}>" + (f" (max {max_over[u]})" if u in max_over else "")
@@ -259,6 +275,7 @@ def _status_text(state):
         f"Default per new member: {state['default_count']}/week",
         "Default max per returning member: " + (f"{default_max}/week" if default_max else "no limit"),
         f"Channel: {channel}",
+        f"Next post: Week {week}",
         f"New ({len(new_lines)}): " + (", ".join(new_lines) or "(none)"),
         f"Returning ({len(old_lines)}): " + (", ".join(old_lines) or "(none)"),
         "Must-meet next round: " + (", ".join(f"<@{n}> → <@{o}>" for n, o in state["must_meet"]) or "(none)"),
@@ -277,7 +294,7 @@ def _handle_generate(conn, say):
         state["must_meet"], state["avoid"], random.Random(),
         old_max=state["old_max"],
     )
-    label = logic.week_label(datetime.now(PT).date())
+    label = f"Week {_week_number(conn)}"
     _preview = {"pairs": result.pairs, "label": label}
     say(logic.format_preview(result, label))
 
@@ -303,6 +320,8 @@ def _handle_post(conn, say, client, user_id):
     pairs, label = _preview["pairs"], _preview["label"]
     _preview = None  # posted: never allow the same preview to post twice
     try:
+        # Advance the week counter in the same transaction save_round commits.
+        store.set_setting(conn, "week_number", _week_number(conn) + 1)
         store.save_round(conn, user_id, pairs)
     except Exception as e:
         print(f"🔴 Umheys posted but not saved to history: {e}")

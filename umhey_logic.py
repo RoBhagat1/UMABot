@@ -6,7 +6,6 @@ import math
 import random
 import re
 from dataclasses import dataclass, field
-from datetime import date, timedelta
 from typing import Dict, List, Optional, Set, Tuple
 
 USER_MENTION = re.compile(r"<@(\w+)(?:\|[^>]*)?>")
@@ -95,11 +94,6 @@ def make_pairings(new_counts: Dict[str, int], old_ids: List[str],
     return result
 
 
-def week_label(today: date) -> str:
-    monday = today - timedelta(days=today.weekday())
-    return f"{monday.strftime('%b')} {monday.day}"
-
-
 def _pair_lines(pairs: List[Pair]) -> List[str]:
     """One line per new member, in order of first appearance: • @new → @old1, @old2"""
     grouped: Dict[str, List[str]] = {}
@@ -110,7 +104,7 @@ def _pair_lines(pairs: List[Pair]) -> List[str]:
 
 
 def format_post(pairs: List[Pair], label: str) -> str:
-    lines = [f":coffee: *Umheys for the week of {label}*"]
+    lines = [f":coffee: *Umheys for {label}*"]
     lines += _pair_lines(pairs)
     lines.append("Reach out and grab a coffee this week!")
     return "\n".join(lines)
@@ -129,7 +123,7 @@ def format_dms(pairs: List[Pair], label: str) -> Dict[str, str]:
 
     dms = {}
     for n, olds in as_new.items():
-        dms[n] = (f":coffee: Your umheys for the week of {label}: {names(olds)}. "
+        dms[n] = (f":coffee: Your umheys for {label}: {names(olds)}. "
                   "Reach out and set up a time to grab coffee!")
     for o, news in as_old.items():
         dms[o] = (f":coffee: You're an umhey this week ({label}) for {names(news)}, "
@@ -139,7 +133,7 @@ def format_dms(pairs: List[Pair], label: str) -> Dict[str, str]:
 
 
 def format_preview(result: PairingResult, label: str) -> str:
-    lines = [f"*Preview: umheys for the week of {label}* ({len(result.pairs)} pairs)"]
+    lines = [f"*Preview: umheys for {label}* ({len(result.pairs)} pairs)"]
     lines += _pair_lines(result.pairs) or ["(no pairs)"]
     if result.shortfalls:
         lines.append("\n:warning: Not enough eligible returning members for "

@@ -147,3 +147,24 @@ def test_max_commands(h, monkeypatch):
     assert "returning" in said[2]
     assert deleted == ["default_max"]
     assert "1 to 5" in said[4]
+
+
+def test_week_number_label_and_increment(h, monkeypatch):
+    settings = {"channel_id": "C1"}
+    monkeypatch.setattr(h.store, "get_setting", lambda c, k, d=None: settings.get(k, d))
+    monkeypatch.setattr(h.store, "set_setting", lambda c, k, v: settings.__setitem__(k, str(v)))
+    monkeypatch.setattr(h.store, "save_round", lambda *a: 1)
+    said, client = [], Client()
+    dm(h, "umhey generate", said, client)
+    assert "Week 1" in said[-1]
+    dm(h, "umhey week 3", said, client)
+    assert settings["week_number"] == "3"
+    dm(h, "umhey week", said, client)
+    assert "Week 3" in said[-1]
+    dm(h, "umhey generate", said, client)
+    assert "Week 3" in said[-1]
+    dm(h, "umhey post", said, client)
+    assert "Week 3" in client.posts[0]["text"]
+    assert settings["week_number"] == "4"
+    dm(h, "umhey week 0", said, client)
+    assert settings["week_number"] == "4" and "1 to 52" in said[-1]
