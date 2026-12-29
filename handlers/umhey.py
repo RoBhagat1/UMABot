@@ -1,0 +1,237 @@
+"""Umheys: weekly coffee-chat pairings between new and returning UMA members.
+
+All commands are DMs to UMABot that start with `umhey`. Rohan (ADMIN_USER_ID)
+grants coordinator access; coordinators manage lists and post pairings.
+"""
+import os
+import random
+import re
+from datetime import datetime
+
+import psycopg2
+import pytz
+
+from bot import app
+from config import ADMIN_USER_ID
+import umhey_logic as logic
+import umhey_store as store
+
+MAX_COUNT = 5
+PT = pytz.timezone("America/Los_Angeles")
+
+# Last generated preview, waiting for `umhey post`. Lost on restart (the bot
+# restarts every 4 hours), in which case the coordinator re-runs generate.
+_preview = None
+
+HELP_TEXT = """*Umhey commands* (DM these to me):
+*Setup*
+• `umhey new @a @b`: add new members
+• `umhey old @c @d`: add returning members
+• `umhey remove @a`: take someone off the lists
+• `umhey count 2`: default umheys per new member per week (1-5)
+• `umhey count @a 1`: set one new member's weekly number
+• `umhey meet @new @old`: make sure they're paired next round (one time)
+• `umhey avoid @new @old` / `umhey unavoid @new @old`: never pair them
+• `umhey channel #umhey`: where pairings get posted (invite me there first)
+• `umhey status`: see lists, counts, preferences and channel
+*Each week*
+• `umhey generate`: preview this week's pairings (run again to reshuffle)
+• `umhey post`: post the preview to the umhey channel
+*Rohan only*
+• `umhey admin add @person` / `umhey admin remove @person` / `umhey admins`"""
+
+
+def _is_coordinator(conn, user_id):
+    return user_id == ADMIN_USER_ID or user_id in store.list_admins(conn)
+
+
+def _mentions(ids):
+    return ", ".join(f"<@{u}>" for u in ids) if ids else "(none)"
+
+
+@app.message(re.compile(r"^\s*umhey\b", re.IGNORECASE))
+def handle_umhey(message, say, client):
+    if message.get("channel_type") != "im" or "bot_id" in message or "user" not in message:
+        return
+    user_id = message["user"]
+    text = message.get("text", "")
+    words = text.split()
+    sub = words[1].lower() if len(words) > 1 else "help"
+    arg = words[2].lower() if len(words) > 2 else ""
+    ids = logic.extract_user_ids(text)
+
+    if sub == "help":
+        say(HELP_TEXT)
+        return
+
+    conn = None
+    try:
+        conn = psycopg2.connect(os.environ.get("DATABASE_URL"))
+
+        if sub in ("admin", "admins"):
+            if user_id != ADMIN_USER_ID:
+                say("Only Rohan can manage umhey coordinators.")
+                return
+            _handle_admin(conn, say, user_id, sub, arg, ids)
+            return
+
+        if not _is_coordinator(conn, user_id):
+            say("Only umhey coordinators can do that.")
+            return
+
+        if sub in ("new", "old"):
+            if not ids:
+                say(f"Mention the people to add, e.g. `umhey {sub} @alice @bob`.")
+                return
+            store.set_members(conn, ids, sub)
+            conn.commit()
+            label = "new" if sub == "new" else "returning"
+            say(f"Added {len(ids)} {label} member(s): {_mentions(ids)}")
+
+        elif sub == "remove":
+            if not ids:
+                say("Mention who to remove, e.g. `umhey remove @alice`.")
+                return
+            removed = [u for u in ids if store.remove_member(conn, u)]
+            conn.commit()
+            say(f"Removed: {_mentions(removed)}")
+
+        elif sub == "count":
+            nums = [w for w in words[2:] if w.isdigit()]
+            if len(nums) != 1 or not 1 <= int(nums[0]) <= MAX_COUNT or len(ids) > 1:
+                say(f"Use `umhey count N` or `umhey count @person N`, with N from 1 to {MAX_COUNT}.")
+                return
+            n = int(nums[0])
+            if ids:
+                if store.get_role(conn, ids[0]) != "new":
+                    say(f"<@{ids[0]}> isn't on the new member list.")
+                    return
+                store.set_count(conn, ids[0], n)
+                conn.commit()
+                say(f"<@{ids[0]}> will get {n} umhey(s) a week.")
+            else:
+                store.set_count(conn, None, n)
+                conn.commit()
+                say(f"New members will get {n} umhey(s) a week by default.")
+
+        elif sub in ("meet", "avoid", "unavoid"):
+            if len(ids) != 2:
+                say(f"Use `umhey {sub} @new_member @returning_member`.")
+                return
+            new_id, old_id = ids
+            if store.get_role(conn, new_id) != "new" or store.get_role(conn, old_id) != "old":
+                say("The first person must be on the new list and the second on the returning list.")
+                return
+            if sub == "unavoid":
+                ok = store.remove_pref(conn, new_id, old_id, "avoid")
+                conn.commit()
+                say(f"<@{new_id}> and <@{old_id}> can be paired again." if ok
+                    else "They weren't on the avoid list.")
+            else:
+                store.add_pref(conn, new_id, old_id, sub)
+                conn.commit()
+                if sub == "meet":
+                    say(f"<@{new_id}> will be paired with <@{old_id}> in the next round.")
+                else:
+                    say(f"<@{new_id}> and <@{old_id}> won't be paired.")
+
+        elif sub == "channel":
+            channel_id = logic.extract_channel_id(text)
+            if not channel_id:
+                say("Use `umhey channel #channel-name`.")
+                return
+            store.set_setting(conn, "channel_id", channel_id)
+            conn.commit()
+            say(f"Pairings will be posted in <#{channel_id}>. Make sure I'm invited there.")
+
+        elif sub == "status":
+            say(_status_text(store.load_state(conn)))
+
+        elif sub == "generate":
+            _handle_generate(conn, say)
+
+        elif sub == "post":
+            _handle_post(conn, say, client, user_id)
+
+        else:
+            say(HELP_TEXT)
+
+    except Exception as e:
+        print(f"🔴 Error in umhey command '{sub}': {e}")
+        say("Sorry, something went wrong with that umhey command.")
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _handle_admin(conn, say, user_id, sub, arg, ids):
+    if sub == "admins" or arg == "list":
+        say(f"Umhey coordinators: {_mentions(store.list_admins(conn))} (plus Rohan)")
+    elif arg == "add" and ids:
+        for u in ids:
+            store.add_admin(conn, u, user_id)
+        conn.commit()
+        say(f"Umhey coordinator access given to {_mentions(ids)}.")
+    elif arg == "remove" and ids:
+        removed = [u for u in ids if store.remove_admin(conn, u)]
+        conn.commit()
+        say(f"Umhey coordinator access removed from {_mentions(removed)}.")
+    else:
+        say("Use `umhey admin add @person`, `umhey admin remove @person`, or `umhey admins`.")
+
+
+def _status_text(state):
+    overrides = state["count_overrides"]
+    new_lines = [
+        f"<@{u}>" + (f" ({overrides[u]}/wk)" if u in overrides else "")
+        for u in state["new_counts"]
+    ]
+    channel = f"<#{state['channel_id']}>" if state["channel_id"] else "(not set)"
+    return "\n".join([
+        "*Umhey status*",
+        f"Default per new member: {state['default_count']}/week",
+        f"Channel: {channel}",
+        f"New ({len(new_lines)}): " + (", ".join(new_lines) or "(none)"),
+        f"Returning ({len(state['old_ids'])}): {_mentions(state['old_ids'])}",
+        "Must-meet next round: " + (", ".join(f"<@{n}> ↔ <@{o}>" for n, o in state["must_meet"]) or "(none)"),
+        "Avoid: " + (", ".join(f"<@{n}> ↔ <@{o}>" for n, o in sorted(state["avoid"])) or "(none)"),
+    ])
+
+
+def _handle_generate(conn, say):
+    global _preview
+    state = store.load_state(conn)
+    if not state["new_counts"] or not state["old_ids"]:
+        say("Add new members (`umhey new ...`) and returning members (`umhey old ...`) first.")
+        return
+    result = logic.make_pairings(
+        state["new_counts"], state["old_ids"], state["history"],
+        state["must_meet"], state["avoid"], random.Random(),
+    )
+    label = logic.week_label(datetime.now(PT).date())
+    _preview = {"pairs": result.pairs, "label": label}
+    say(logic.format_preview(result, label))
+
+
+def _handle_post(conn, say, client, user_id):
+    global _preview
+    if not _preview or not _preview["pairs"]:
+        say("Nothing to post. Run `umhey generate` first.")
+        return
+    channel_id = store.get_setting(conn, "channel_id")
+    if not channel_id:
+        say("Set the channel first with `umhey channel #channel-name`.")
+        return
+    try:
+        client.chat_postMessage(
+            channel=channel_id,
+            text=logic.format_post(_preview["pairs"], _preview["label"]),
+        )
+    except Exception as e:
+        print(f"🔴 Error posting umheys: {e}")
+        say(f"Couldn't post — is UMABot invited to <#{channel_id}>?")
+        return
+    store.save_round(conn, user_id, _preview["pairs"])
+    count = len(_preview["pairs"])
+    _preview = None
+    say(f"Posted {count} umhey pairs in <#{channel_id}>.")

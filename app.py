@@ -10,6 +10,7 @@ import handlers.spot  # noqa: F401 — registers @app listeners
 import handlers.assassin  # noqa: F401 — registers @app listeners
 import handlers.birthday  # noqa: F401 — registers @app listeners
 import handlers.internships  # noqa: F401 — registers @app listeners
+import handlers.umhey  # noqa: F401 — registers @app listeners
 
 if __name__ == "__main__":
     setup_database()

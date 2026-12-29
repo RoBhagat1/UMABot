@@ -495,6 +495,7 @@ def handle_spot_help_command(message, say):
 • `explode @user`: Overlays a random explosion on a random spot picture of the mentioned user.
 • `help`: Shows this help message.
 • `assassin help`: Show commands for the Assassin game.
+• `umhey help`: Show commands for umhey (coffee chat) pairings. DM them to me.
 """
     say(help_text)
 
