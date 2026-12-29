@@ -204,3 +204,16 @@ def mark_done(conn, round_id, pairs):
 def mark_reminded(conn, round_id):
     with conn.cursor() as cur:
         cur.execute("UPDATE umhey_rounds SET reminded_at = NOW() WHERE id = %s", (round_id,))
+
+
+def mark_undone(conn, round_id, pairs):
+    changed = 0
+    with conn.cursor() as cur:
+        for n, o in pairs:
+            cur.execute(
+                "UPDATE umhey_pairings SET done_at = NULL "
+                "WHERE round_id = %s AND new_id = %s AND old_id = %s",
+                (round_id, n, o),
+            )
+            changed += cur.rowcount
+    return changed

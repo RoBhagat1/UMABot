@@ -266,3 +266,20 @@ def test_manual_remind_requires_coordinator(h, monkeypatch):
     said, client = [], Client()
     h.handle_umhey({"channel_type": "im", "user": "U0", "text": "umhey remind"}, said.append, client)
     assert client.posts == [] and "coordinators" in said[-1]
+
+
+def test_manual_done_and_undone(h, monkeypatch):
+    _, marked, _ = fake_round(h, monkeypatch)
+    undone = []
+    monkeypatch.setattr(h.store, "mark_undone", lambda c, rid, pairs: undone.extend(pairs) or len(pairs), raising=False)
+    said, client = [], Client()
+    dm(h, "umhey done <@X> <@A>", said, client)          # either order
+    assert marked == [("A", "X")]
+    dm(h, "umhey done <@A>", said, client)               # all of A's pairs
+    assert marked[1:] == [("A", "X"), ("A", "Y")]
+    dm(h, "umhey done <@Q> <@A>", said, client)          # not a pair this round
+    assert len(marked) == 3 and "weren't paired" in said[-1]
+    dm(h, "umhey undone <@A> <@Y>", said, client)
+    assert undone == [("A", "Y")]
+    h.handle_umhey({"channel_type": "im", "user": "U0", "text": "umhey done <@A>"}, said.append, client)
+    assert len(marked) == 3 and "coordinators" in said[-1]

@@ -19,7 +19,7 @@ MAX_COUNT = 5
 # Commands that change lists or preferences, which makes any preview stale.
 MUTATING = {"new", "old", "remove", "count", "max", "meet", "avoid", "unavoid", "week"}
 COMMANDS = MUTATING | {"help", "admin", "admins", "channel", "status", "generate", "post",
-                       "progress", "remind"}
+                       "progress", "remind", "done", "undone"}
 REMIND_AFTER = timedelta(days=2)
 
 # Last generated preview, waiting for `umhey post`. Lost on restart (the bot
@@ -44,6 +44,7 @@ HELP_TEXT = """*Umhey commands* (DM these to me):
 • `umhey generate`: preview this week's pairings (run again to reshuffle)
 • `umhey post`: post the preview to the umhey channel and DM everyone their pairings
 • `umhey progress`: see which pairs have posted their hangout photo
+• `umhey done @a @b`: mark a pair done yourself (`umhey done @a` marks all of their pairs; `umhey undone @a @b` undoes it)
 • `umhey remind`: DM a reminder now to everyone who hasn't posted yet (Wednesday's still goes out)
 _People check in by posting a photo in the umhey channel tagging their partner. Wednesdays at noon, I DM a reminder to anyone who hasn't._
 *Rohan only*
@@ -334,6 +335,29 @@ def _handle_one(message, say, client):
             rnd = store.latest_round(conn)
             say(logic.format_progress(rnd["pairs"], rnd["done"], rnd["label"]) if rnd
                 else "No umheys posted yet.")
+
+        elif sub in ("done", "undone"):
+            rnd = store.latest_round(conn)
+            if not rnd:
+                say("No umheys posted yet.")
+                return
+            if len(ids) not in (1, 2):
+                say(f"Use `umhey {sub} @person` or `umhey {sub} @person1 @person2`.")
+                return
+            if len(ids) == 1:
+                pairs = [p for p in rnd["pairs"] if ids[0] in p]
+            else:
+                pairs = [p for p in rnd["pairs"] if set(p) == set(ids)]
+            if not pairs:
+                say(f"{_mentions(ids)} weren't paired in {rnd['label']}.")
+                return
+            if sub == "done":
+                store.mark_done(conn, rnd["id"], pairs)
+            else:
+                store.mark_undone(conn, rnd["id"], pairs)
+            conn.commit()
+            listed = ", ".join(f"<@{n}> → <@{o}>" for n, o in pairs)
+            say(f"Marked {'done' if sub == 'done' else 'not done'} for {rnd['label']}: {listed}")
 
         elif sub == "remind":
             rnd = store.latest_round(conn)
