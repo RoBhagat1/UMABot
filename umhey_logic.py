@@ -1,0 +1,106 @@
+"""Pure logic for umheys (UMA coffee chats): parsing and weekly pairing.
+
+No Slack, bot, or database imports here, so it can be unit-tested directly.
+"""
+import random
+import re
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from typing import Dict, List, Optional, Set, Tuple
+
+USER_MENTION = re.compile(r"<@(\w+)(?:\|[^>]*)?>")
+CHANNEL_MENTION = re.compile(r"<#(\w+)(?:\|[^>]*)?>")
+
+Pair = Tuple[str, str]  # (new member id, returning member id)
+
+
+def extract_user_ids(text: str) -> List[str]:
+    seen = []
+    for uid in USER_MENTION.findall(text or ""):
+        if uid not in seen:
+            seen.append(uid)
+    return seen
+
+
+def extract_channel_id(text: str) -> Optional[str]:
+    m = CHANNEL_MENTION.search(text or "")
+    return m.group(1) if m else None
+
+
+@dataclass
+class PairingResult:
+    pairs: List[Pair] = field(default_factory=list)
+    shortfalls: Dict[str, int] = field(default_factory=dict)
+    skipped_meets: List[Pair] = field(default_factory=list)
+
+
+def make_pairings(new_counts: Dict[str, int], old_ids: List[str],
+                  history: Dict[Pair, int], must_meet: List[Pair],
+                  avoid: Set[Pair], rng: random.Random) -> PairingResult:
+    result = PairingResult()
+    old_set = set(old_ids)
+    paired: Set[Pair] = set()
+    have = {n: 0 for n in new_counts}
+    load = {o: 0 for o in old_ids}
+
+    def add(n, o):
+        paired.add((n, o))
+        result.pairs.append((n, o))
+        have[n] += 1
+        load[o] += 1
+
+    for n, o in must_meet:
+        if (n not in new_counts or o not in old_set or (n, o) in avoid
+                or (n, o) in paired or have[n] >= new_counts[n]):
+            result.skipped_meets.append((n, o))
+        else:
+            add(n, o)
+
+    order = list(new_counts)
+    rng.shuffle(order)
+    active = [n for n in order if have[n] < new_counts[n]]
+    while active:
+        still = []
+        for n in active:
+            eligible = [o for o in old_ids if (n, o) not in paired and (n, o) not in avoid]
+            if not eligible:
+                continue
+            best = min(eligible, key=lambda o: (history.get((n, o), 0), load[o], rng.random()))
+            add(n, best)
+            if have[n] < new_counts[n]:
+                still.append(n)
+        active = still
+
+    for n, count in new_counts.items():
+        if have[n] < count:
+            result.shortfalls[n] = count - have[n]
+    return result
+
+
+def week_label(today: date) -> str:
+    monday = today - timedelta(days=today.weekday())
+    return f"{monday.strftime('%b')} {monday.day}"
+
+
+def _pair_lines(pairs: List[Pair]) -> List[str]:
+    return [f"• <@{n}> ↔ <@{o}>" for n, o in pairs]
+
+
+def format_post(pairs: List[Pair], label: str) -> str:
+    lines = [f":coffee: *Umheys for the week of {label}*"]
+    lines += _pair_lines(pairs)
+    lines.append("Reach out and grab a coffee this week!")
+    return "\n".join(lines)
+
+
+def format_preview(result: PairingResult, label: str) -> str:
+    lines = [f"*Preview: umheys for the week of {label}* ({len(result.pairs)} pairs)"]
+    lines += _pair_lines(result.pairs) or ["(no pairs)"]
+    if result.shortfalls:
+        lines.append("\n:warning: Not enough eligible returning members for:")
+        lines += [f"• <@{n}>: short by {k}" for n, k in result.shortfalls.items()]
+    if result.skipped_meets:
+        lines.append("\n:warning: Skipped must-meets (avoided, not on the lists, or count already full):")
+        lines += [f"• <@{n}> ↔ <@{o}>" for n, o in result.skipped_meets]
+    lines.append("\nSend `umhey post` to post these, or `umhey generate` to reshuffle.")
+    return "\n".join(lines)
