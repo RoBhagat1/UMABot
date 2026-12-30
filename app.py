@@ -36,8 +36,13 @@ if __name__ == "__main__":
 
     if JOBS_SEPARATE:
         # Second Socket Mode connection for UMA Jobs; connect() doesn't block.
-        SocketModeHandler(jobs_app, os.environ["JOBS_SLACK_APP_TOKEN"]).connect()
-        print("💼 UMA Jobs is connected.")
+        try:
+            jobs_handler = SocketModeHandler(jobs_app, os.environ["JOBS_SLACK_APP_TOKEN"])
+            jobs_handler.connect()
+            print("💼 UMA Jobs is connected.")
+        except Exception as e:
+            # Digests still send with the bot token; only UMA Jobs' DM replies stop.
+            print(f"🔴 UMA Jobs couldn't connect ({e}); UMABot keeps running.")
 
     print("⚡️ Spot Bot is running!")
     handler = SocketModeHandler(app, os.environ["SLACK_APP_TOKEN"])

@@ -601,6 +601,10 @@ def _handle_generate(conn, say):
         )
     else:
         result = logic.PairingResult()
+        if new_counts:
+            # No returning members available (empty list or all skipping):
+            # say so instead of silently giving new members nothing.
+            result.shortfalls = dict(new_counts)
     # Keep umheys to a minimum: anyone with a new-member umhey this week sits out the pool.
     busy = {u for p in result.pairs for u in p} | set(skips)
     pool_pairs = logic.make_pool_pairings(pool, state["history"], state["avoid"], busy, rng)
@@ -610,14 +614,24 @@ def _handle_generate(conn, say):
         return
     label = f"Week {_week_number(conn)}"
     people = {u for p in result.pairs + pool_pairs for u in p}
-    _preview = {"pairs": result.pairs, "pool_pairs": pool_pairs, "label": label, "people": people}
+    _preview = {"pairs": result.pairs, "pool_pairs": pool_pairs, "label": label, "people": people,
+                "eligible": _eligible(state, result.pairs)}
     say(logic.format_preview(result, label, pool_pairs if pool else None))
 
 
+def _eligible(state, new_pairs):
+    """Who could be in this round: list members and pool members not skipping,
+    minus pool members busy with a new-member umhey."""
+    skips = set(state.get("skips", set()))
+    on_lists = (set(state["new_counts"]) | set(state["old_ids"])) - skips
+    busy = {u for p in new_pairs for u in p}
+    pool = set(state.get("pool", [])) - skips - busy
+    return (frozenset(on_lists), frozenset(pool))
+
+
 def _changed_since_preview(state):
-    """People in the preview who have since skipped, or left the pool."""
-    pool_people = {u for p in _preview["pool_pairs"] for u in p}
-    return (_preview["people"] & set(state.get("skips", set()))) | (pool_people - set(state.get("pool", [])))
+    """True if anyone skipped, unskipped, joined or left since the preview."""
+    return _eligible(state, _preview["pairs"]) != _preview["eligible"]
 
 
 def _handle_post(conn, say, client, user_id):

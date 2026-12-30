@@ -157,10 +157,14 @@ def format_preview(result: PairingResult, label: str,
 
 
 def pairs_completed_by(poster: str, tagged: List[str], pairs: List[Pair]) -> List[Pair]:
-    """Pairs a photo completes: the poster is in the pair and tagged their partner."""
-    tagged_set = set(tagged)
+    """Pairs a photo completes: every pair in the poster's group whose members
+    all appear in the photo (the poster plus who they tagged). For a 1:1 pair
+    that's the poster and their tagged partner; for a trio, one photo tagging
+    both others completes all three pairs."""
+    in_photo = set(tagged) | {poster}
+    group = {u for p in pairs if poster in p for u in p}
     return [(n, o) for n, o in pairs
-            if (n == poster and o in tagged_set) or (o == poster and n in tagged_set)]
+            if n in in_photo and o in in_photo and n in group and o in group and n != o]
 
 
 def reminders_for(pairs: List[Pair], done: Set[Pair]) -> Dict[str, List[str]]:

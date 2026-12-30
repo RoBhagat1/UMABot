@@ -258,3 +258,12 @@ def test_format_post_pool_only_and_both():
     assert "Open umheys" in only and "<@A> ↔ <@B>" in only and "→" not in only
     both = logic.format_post([("N", "O")], "Week 2", pool_pairs=[("A", "B")])
     assert both.index("<@N> → <@O>") < both.index("Open umheys")
+
+
+def test_trio_photo_completes_all_three_pairs():
+    trio = [("A", "B"), ("A", "C"), ("B", "C")]
+    done = logic.pairs_completed_by("A", ["B", "C"], trio + [("X", "Y")])
+    assert sorted(done) == trio
+    assert logic.reminders_for(trio, set(done)) == {}
+    # Tagging a pair you're not grouped with does nothing.
+    assert logic.pairs_completed_by("X", ["B", "C"], trio) == []

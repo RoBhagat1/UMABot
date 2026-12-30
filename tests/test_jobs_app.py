@@ -80,3 +80,23 @@ def test_internship_listeners_stay_on_umabot_without_tokens(monkeypatch):
     bot = load_bot(monkeypatch, {"SLACK_BOT_TOKEN": "main"})
     import handlers.internships  # noqa: F401
     assert len(bot.app.registered) == 4
+
+
+def test_bad_jobs_token_falls_back_to_umabot(monkeypatch):
+    class Picky(FakeApp):
+        def __init__(self, token=None):
+            if token == "bad":
+                raise RuntimeError("invalid_auth")
+            super().__init__(token)
+    bolt = types.ModuleType("slack_bolt"); bolt.App = Picky
+    for k in ("SLACK_BOT_TOKEN", "JOBS_SLACK_BOT_TOKEN", "JOBS_SLACK_APP_TOKEN"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "main")
+    monkeypatch.setenv("JOBS_SLACK_BOT_TOKEN", "bad")
+    monkeypatch.setenv("JOBS_SLACK_APP_TOKEN", "xapp")
+    dotenv = types.ModuleType("dotenv"); dotenv.load_dotenv = lambda: None
+    monkeypatch.setitem(sys.modules, "slack_bolt", bolt)
+    monkeypatch.setitem(sys.modules, "dotenv", dotenv)
+    sys.modules.pop("bot", None)
+    import bot
+    assert bot.jobs_app is bot.app and not bot.JOBS_SEPARATE

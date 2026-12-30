@@ -449,3 +449,28 @@ def test_generate_with_nothing(h):
 def test_help_mentions_open_pool(h):
     for cmd in ("umhey invite", "skip week", "umhey pool", "umhey join", "umhey leave"):
         assert cmd in h.HELP_TEXT
+
+
+def test_new_members_warned_when_all_returning_skip(h):
+    state = h.store.load_state(None)
+    state["pool"] = ["P", "Q"]
+    state["skips"] = {"X", "Y"}
+    said = []
+    dm(h, "umhey generate", said, Client())
+    assert "Not enough eligible returning members" in said[-1] and "<@A>" in said[-1]
+
+
+def test_post_refuses_when_someone_unskipped_or_joined_after_generate(h, monkeypatch):
+    monkeypatch.setattr(h.store, "save_round", lambda *a: 1)
+    state = h.store.load_state(None)
+    state["pool"] = ["P", "Q", "R"]
+    state["skips"] = {"R"}
+    said, client = [], Client()
+    dm(h, "umhey generate", said, client)
+    state["skips"] = set()
+    dm(h, "umhey post", said, client)
+    assert client.posts == [] and "generate" in said[-1]
+    dm(h, "umhey generate", said, client)
+    state["pool"] = ["P", "Q", "R", "S"]
+    dm(h, "umhey post", said, client)
+    assert client.posts == [] and "generate" in said[-1]
