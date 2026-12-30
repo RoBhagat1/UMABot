@@ -63,6 +63,13 @@ HELP_TEXT = """*Umhey commands* (DM these to me):
 • `umhey done @a @b`: mark a pair done yourself (`umhey done @a` marks all of their pairs; `umhey undone @a @b` undoes it)
 • `umhey remind`: DM a reminder now to everyone who hasn't posted yet (Wednesday's still goes out)
 _People check in by posting a photo in the umhey channel tagging their partner. Wednesdays at noon, I DM a reminder to anyone who hasn't._
+*Open umheys* (anyone ↔ anyone, one partner a week)
+• `umhey invite`: DM everyone who hasn't answered yet a Join / No thanks invite
+• `umhey pool`: see who joined; `umhey pool remove @a` takes someone out
+_Open pairs go out with each `umhey generate` / `umhey post`. Anyone with a new-member umhey that week sits out the pool._
+*Anyone*
+• `umhey join` / `umhey leave`: join or leave open umheys
+• `skip week` (or `umhey skip`): sit out the next round; `unskip` undoes it
 *Rohan only*
 • `umhey admin add @person` / `umhey admin remove @person` / `umhey admins`"""
 

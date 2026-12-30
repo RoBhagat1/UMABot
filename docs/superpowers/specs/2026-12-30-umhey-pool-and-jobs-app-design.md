@@ -118,8 +118,10 @@ else UMABot sends (like an umhey invite) and trains people to mute it.
 
 - New table `umhey_pool(user_id PK, status 'in'|'out'|'declined', updated_at)`.
 - New table `umhey_skips(user_id PK, created_at)`, cleared for each person when a round is posted.
-- `umhey_pairings` gets `kind TEXT DEFAULT 'new'` and a nullable `third_id`
-  for a group of three. Existing rows stay as new-member pairs.
+- `umhey_pairings` gets `kind TEXT DEFAULT 'new'`. Existing rows stay as
+  new-member pairs. A group of three is stored as its three pairs (changed
+  from a `third_id` column during planning), so check-ins, reminders and
+  `done` work for it with no new code.
 
 ## Left to the builder
 

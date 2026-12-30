@@ -444,3 +444,8 @@ def test_generate_with_nothing(h):
     said = []
     dm(h, "umhey generate", said, Client())
     assert h._preview is None and "umhey invite" in said[-1]
+
+
+def test_help_mentions_open_pool(h):
+    for cmd in ("umhey invite", "skip week", "umhey pool", "umhey join", "umhey leave"):
+        assert cmd in h.HELP_TEXT
