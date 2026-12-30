@@ -35,7 +35,8 @@ widen within that.
 
 ## Anti-goals
 
-- Deleting data. Old subscriptions stay in `internship_subscriptions`, unused.
+- Deleting people's data. Old subscriptions stay in `internship_subscriptions`,
+  unused. (The `job_listings` scratch table is the one thing cleared each day.)
 - Messaging people who didn't ask: before launch nothing changes for members;
   after launch only form-fillers get digests. The announcement is posted only
   when Rohan runs the command himself.
@@ -61,9 +62,9 @@ widen within that.
 - Opens pre-filled with the person's current picks.
 
 After saving, UMA Jobs DMs a summary: "You're set! Daily alerts (only on days
-with matches) for internships in marketing + `legal`, `brand`. Last 7 days
-that would have been N jobs." N comes from the listing cache (below); if the
-cache is empty it's left out.
+with matches) for internships in marketing + `legal`, `brand`. In the last
+24 hours that would have been N jobs." N comes from the latest daily fetch
+(below); if there isn't one yet, it's left out.
 
 ## Where the button appears
 
@@ -89,10 +90,11 @@ A job is sent to a person if all of:
 
 Today the board fetchers drop any title that isn't one of the 6 categories.
 v2 keeps every US intern/new-grad title from the last 24 hours (tagged with
-its levels), so keywords like "legal" can match. Each run also saves the
-listings to a new `job_listings` table (title, company, location, url, levels,
-fetched_at) for the "last 7 days" count and for `jobs preview`. Rows are kept,
-not purged.
+its levels), so keywords like "legal" can match. Each run replaces the
+contents of a small `job_listings` table with just that run's listings (title,
+company, location, url, levels, fetched_at), used for the "last 24 hours"
+count and `jobs preview`. Older rows are dropped each run (Rohan, 12/30), so
+it only ever holds one day's listings.
 
 ## Commands
 
