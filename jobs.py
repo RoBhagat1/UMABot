@@ -4,7 +4,7 @@ import psycopg2
 from datetime import datetime
 import pytz
 
-from bot import app
+from bot import app, jobs_app, JOBS_SEPARATE
 from config import daily_bonus_users, BIRTHDAY_CHANNEL_ID
 from utils import get_user_name
 from job_boards import fetch_new_internships, CATEGORIES
@@ -105,6 +105,7 @@ def birthday_job():
 
 
 INTERNSHIP_CTA = "Check out other resources (jobright.ai) to find out more!"
+MOVED_NOTICE = "_Internship digests now come from UMA Jobs instead of UMABot._\n\n"
 UNSUBSCRIBE_FOOTER = "\n\n_Type `internship unsubscribe` to stop receiving internship alerts._"
 CATEGORY_LABELS = {c["key"]: c["label"] for c in CATEGORIES}
 
@@ -128,6 +129,7 @@ def internship_digest_job():
     cur = None
     new_listings = []
     subscriptions_by_user = {}
+    moved_notice = ""
     try:
         db_url = os.environ.get("DATABASE_URL")
         conn = psycopg2.connect(db_url)
@@ -148,6 +150,15 @@ def internship_digest_job():
         cur.execute("SELECT user_id, category FROM internship_subscriptions WHERE status = 'subscribed'")
         for user_id, category in cur.fetchall():
             subscriptions_by_user.setdefault(user_id, set()).add(category)
+
+        if JOBS_SEPARATE and subscriptions_by_user:
+            # First digest from UMA Jobs: tell people why a new bot is DMing them.
+            cur.execute("SELECT 1 FROM umhey_settings WHERE key = 'jobs_moved_notice_sent'")
+            if cur.fetchone() is None:
+                moved_notice = MOVED_NOTICE
+                cur.execute("INSERT INTO umhey_settings (key, value) VALUES ('jobs_moved_notice_sent', '1') "
+                            "ON CONFLICT (key) DO NOTHING")
+                conn.commit()
 
     except (Exception, psycopg2.DatabaseError) as error:
         print(f"🔴 Error in internship_digest_job (database phase): {error}")
@@ -185,12 +196,12 @@ def internship_digest_job():
                 + INTERNSHIP_CTA
             )
 
-        digest_text += UNSUBSCRIBE_FOOTER
+        digest_text = moved_notice + digest_text + UNSUBSCRIBE_FOOTER
 
         try:
-            dm = app.client.conversations_open(users=user_id)
+            dm = jobs_app.client.conversations_open(users=user_id)
             dm_channel_id = dm['channel']['id']
-            app.client.chat_postMessage(channel=dm_channel_id, text=digest_text)
+            jobs_app.client.chat_postMessage(channel=dm_channel_id, text=digest_text)
             print(f"--- Internship digest sent to {user_id} ---")
         except Exception as api_error:
             print(f"🔴 Error sending internship digest to {user_id}: {api_error}")

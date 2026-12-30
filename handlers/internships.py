@@ -2,7 +2,9 @@ import os
 import re
 import psycopg2
 
-from bot import app, BOT_USER_ID
+from datetime import date
+
+from bot import app, jobs_app, JOBS_BOT_USER_ID, JOBS_SEPARATE
 from config import ADMIN_USER_ID
 from job_boards import CATEGORIES, CATEGORY_KEYS
 
@@ -145,11 +147,10 @@ def handle_internship_ask_command(event, say, client, target_user_ids=None):
             conn.close()
 
 
-@app.message(re.compile(r"^internship ask", re.IGNORECASE))
 def handle_internship_ask_message(message, say, client):
     target_user_ids = [
         user_id for user_id in re.findall(r"<@(\w+)>", message['text'])
-        if user_id != BOT_USER_ID
+        if user_id != JOBS_BOT_USER_ID
     ]
     handle_internship_ask_command(message, say, client, target_user_ids=target_user_ids or None)
 
@@ -163,7 +164,6 @@ def is_internship_reply(message):
     return _get_pending_category(message['user']) is not None
 
 
-@app.message(matchers=[is_internship_reply])
 def handle_internship_reply(message, say):
     user_id = message['user']
     text = message['text']
@@ -269,12 +269,10 @@ def handle_internship_announce_command(message, say, client):
     say(summary)
 
 
-@app.message(re.compile(r"^internship announce", re.IGNORECASE))
 def handle_internship_announce_message(message, say, client):
     handle_internship_announce_command(message, say, client)
 
 
-@app.message(re.compile(r"^internship unsubscribe\s*$", re.IGNORECASE))
 def handle_internship_unsubscribe(message, say):
     user_id = message['user']
     conn = None
@@ -302,3 +300,25 @@ def handle_internship_unsubscribe(message, say):
             cur.close()
         if conn is not None:
             conn.close()
+
+
+# --- Listener registration ---------------------------------------------------
+# Old internship DM threads are with UMABot. Until TRANSITION_UNTIL, UMABot still
+# answers yes/no replies and unsubscribes there so nothing breaks mid-move.
+TRANSITION_UNTIL = date(2027, 2, 1)
+ASK_PATTERN = re.compile(r"^internship ask", re.IGNORECASE)
+ANNOUNCE_PATTERN = re.compile(r"^internship announce", re.IGNORECASE)
+UNSUBSCRIBE_PATTERN = re.compile(r"^internship unsubscribe\s*$", re.IGNORECASE)
+
+
+def transition_active(today=None):
+    return JOBS_SEPARATE and (today or date.today()) < TRANSITION_UNTIL
+
+
+jobs_app.message(ASK_PATTERN)(handle_internship_ask_message)
+jobs_app.message(matchers=[is_internship_reply])(handle_internship_reply)
+jobs_app.message(ANNOUNCE_PATTERN)(handle_internship_announce_message)
+jobs_app.message(UNSUBSCRIBE_PATTERN)(handle_internship_unsubscribe)
+if transition_active():
+    app.message(matchers=[is_internship_reply])(handle_internship_reply)
+    app.message(UNSUBSCRIBE_PATTERN)(handle_internship_unsubscribe)

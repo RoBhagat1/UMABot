@@ -3,7 +3,7 @@ import pytz
 from apscheduler.schedulers.background import BackgroundScheduler
 from slack_bolt.adapter.socket_mode import SocketModeHandler
 
-from bot import app
+from bot import app, jobs_app, JOBS_SEPARATE
 from database import setup_database
 from jobs import daily_bonus_job, birthday_job, internship_digest_job
 import handlers.spot  # noqa: F401 — registers @app listeners
@@ -33,6 +33,11 @@ if __name__ == "__main__":
     scheduler.add_job(lambda: os._exit(1), 'interval', hours=4)
     scheduler.start()
     print("⏰ Scheduler started. All jobs are scheduled.")
+
+    if JOBS_SEPARATE:
+        # Second Socket Mode connection for UMA Jobs; connect() doesn't block.
+        SocketModeHandler(jobs_app, os.environ["JOBS_SLACK_APP_TOKEN"]).connect()
+        print("💼 UMA Jobs is connected.")
 
     print("⚡️ Spot Bot is running!")
     handler = SocketModeHandler(app, os.environ["SLACK_APP_TOKEN"])
