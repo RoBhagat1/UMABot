@@ -267,3 +267,11 @@ def test_trio_photo_completes_all_three_pairs():
     assert logic.reminders_for(trio, set(done)) == {}
     # Tagging a pair you're not grouped with does nothing.
     assert logic.pairs_completed_by("X", ["B", "C"], trio) == []
+
+
+def test_pool_repeat_counts_once_not_twice():
+    # load_state stores a pool meeting both ways; it must still count as one.
+    hist = {("A", "B"): 1, ("B", "A"): 1, ("A", "C"): 1, ("B", "D"): 1, ("A", "D"): 1, ("B", "C"): 1}
+    for seed in range(50):
+        pairs = logic.make_pool_pairings(["A", "B", "C", "D"], hist, set(), set(), random.Random(seed))
+        assert sorted(pairs) == [("A", "B"), ("C", "D")]

@@ -218,7 +218,9 @@ def make_pool_pairings(pool: List[str], history: Dict[Pair, int], avoid: Set[Pai
         return []
     met: Dict[Pair, int] = {}
     for (a, b), c in history.items():
-        met[_key(a, b)] = met.get(_key(a, b), 0) + c
+        # Pool meetings are stored both ways round, so take the larger
+        # orientation instead of adding them (that would count one meeting twice).
+        met[_key(a, b)] = max(met.get(_key(a, b), 0), c)
     blocked = {_key(a, b) for a, b in avoid}
 
     def ok(a, b):

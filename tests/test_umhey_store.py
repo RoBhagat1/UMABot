@@ -34,7 +34,7 @@ class Conn:
 
 def test_save_round_saves_pool_pairs_and_clears_skips():
     conn = Conn(results=[[(7,)]])
-    store.save_round(conn, "U9", [("A", "X")], "Week 1", pool_pairs=[("B", "C")])
+    store.save_round(conn, "U9", [("A", "X")], "Week 1", pool_pairs=[("B", "C")], clear_skips=["Q"])
     joined = [s for s, _ in conn.sql]
     pool_inserts = [p for s, p in conn.sql if "INSERT INTO umhey_pairings" in s and "'pool'" in s]
     assert pool_inserts == [(7, "B", "C")]
@@ -72,3 +72,10 @@ def test_load_state_has_pool_and_skips_and_symmetric_pool_history():
     assert state["pool"] == ["P"] and state["skips"] == {"Q"}
     assert state["history"][("A", "X")] == 1
     assert state["history"][("B", "C")] == 1 and state["history"][("C", "B")] == 1
+
+
+def test_save_round_deletes_only_given_skips():
+    conn = Conn(results=[[(7,)]])
+    store.save_round(conn, "U9", [], "Week 1", [], ["S1", "S2"])
+    deletes = [(s, p) for s, p in conn.sql if s.startswith("DELETE FROM umhey_skips")]
+    assert deletes and deletes[0][1] == (["S1", "S2"],)

@@ -73,7 +73,8 @@ def test_internship_listeners_move_to_jobs_app_with_transition(monkeypatch):
         "handle_internship_ask_message", "handle_internship_reply",
         "handle_internship_announce_message", "handle_internship_unsubscribe"}
     if hi.transition_active():
-        assert set(bot.app.registered) == {"handle_internship_reply", "handle_internship_unsubscribe"}
+        assert set(bot.app.registered) == {"handle_internship_reply", "handle_internship_unsubscribe",
+                                           "handle_moved_to_jobs"}
 
 
 def test_internship_listeners_stay_on_umabot_without_tokens(monkeypatch):

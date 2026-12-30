@@ -474,3 +474,35 @@ def test_post_refuses_when_someone_unskipped_or_joined_after_generate(h, monkeyp
     state["pool"] = ["P", "Q", "R", "S"]
     dm(h, "umhey post", said, client)
     assert client.posts == [] and "generate" in said[-1]
+
+
+def test_shortfall_shown_even_when_nothing_pairs(h):
+    state = h.store.load_state(None)
+    state["skips"] = {"X", "Y"}
+    said, client = [], Client()
+    dm(h, "umhey generate", said, client)
+    assert "Not enough eligible returning members" in said[-1]
+    dm(h, "umhey post", said, client)
+    assert client.posts == []
+
+
+def test_unrelated_skip_does_not_block_post(h, monkeypatch):
+    monkeypatch.setattr(h.store, "save_round", lambda *a: 1)
+    state = h.store.load_state(None)
+    said, client = [], Client()
+    dm(h, "umhey generate", said, client)
+    unpaired = ({"X", "Y"} - {h._preview["pairs"][0][1]}).pop()
+    state["skips"] = {unpaired}  # a returning member who wasn't paired this week skips
+    dm(h, "umhey post", said, client)
+    assert any(p["channel"] == "C1" for p in client.posts)
+
+
+def test_post_clears_only_skips_it_saw(h, monkeypatch):
+    saved = []
+    monkeypatch.setattr(h.store, "save_round", lambda *a: saved.append(a) or 1)
+    state = h.store.load_state(None)
+    state["skips"] = {"S1"}
+    said, client = [], Client()
+    dm(h, "umhey generate", said, client)
+    dm(h, "umhey post", said, client)
+    assert set(saved[0][5]) == {"S1"}

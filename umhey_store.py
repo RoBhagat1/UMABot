@@ -151,7 +151,7 @@ def load_state(conn):
     return state
 
 
-def save_round(conn, posted_by, pairs, label=None, pool_pairs=()):
+def save_round(conn, posted_by, pairs, label=None, pool_pairs=(), clear_skips=()):
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO umhey_rounds (posted_by, label) VALUES (%s, %s) RETURNING id",
@@ -172,8 +172,10 @@ def save_round(conn, posted_by, pairs, label=None, pool_pairs=()):
                 "INSERT INTO umhey_pairings (round_id, new_id, old_id, kind) VALUES (%s, %s, %s, 'pool')",
                 (round_id, a, b),
             )
-        # A skip covers one round.
-        cur.execute("DELETE FROM umhey_skips")
+        # A skip covers one round. Only clear the skips this round honored, so
+        # a `skip week` sent while the post was going out still counts next time.
+        if clear_skips:
+            cur.execute("DELETE FROM umhey_skips WHERE user_id = ANY(%s)", (list(clear_skips),))
     conn.commit()
     return round_id
 

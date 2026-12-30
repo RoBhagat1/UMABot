@@ -319,6 +319,11 @@ jobs_app.message(ASK_PATTERN)(handle_internship_ask_message)
 jobs_app.message(matchers=[is_internship_reply])(handle_internship_reply)
 jobs_app.message(ANNOUNCE_PATTERN)(handle_internship_announce_message)
 jobs_app.message(UNSUBSCRIBE_PATTERN)(handle_internship_unsubscribe)
+def handle_moved_to_jobs(message, say):
+    say("Internship commands moved to the *UMA Jobs* app. DM them to UMA Jobs instead.")
+
+
 if transition_active():
     app.message(matchers=[is_internship_reply])(handle_internship_reply)
     app.message(UNSUBSCRIBE_PATTERN)(handle_internship_unsubscribe)
+    app.message(re.compile(r"^internship (ask|announce)", re.IGNORECASE))(handle_moved_to_jobs)

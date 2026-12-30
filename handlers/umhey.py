@@ -23,7 +23,7 @@ MUTATING = {"new", "old", "remove", "count", "max", "meet", "avoid", "unavoid", 
 MEMBER_COMMANDS = {"join", "leave", "skip", "unskip"}
 COMMANDS = MUTATING | MEMBER_COMMANDS | {"help", "admin", "admins", "channel", "status", "generate",
                                          "post", "progress", "remind", "done", "undone", "invite", "pool"}
-INVITE_DELAY = 1.1  # seconds between invite DMs, to stay under Slack's rate limit
+INVITE_DELAY = 1.3  # seconds between invite DMs, to stay under Slack's rate limit
 
 INVITE_TEXT = (":wave: UMA is starting open umheys: each week you'd get paired with one "
                "other member to hang out. Want in?")
@@ -608,6 +608,10 @@ def _handle_generate(conn, say):
     # Keep umheys to a minimum: anyone with a new-member umhey this week sits out the pool.
     busy = {u for p in result.pairs for u in p} | set(skips)
     pool_pairs = logic.make_pool_pairings(pool, state["history"], state["avoid"], busy, rng)
+    if not result.pairs and not pool_pairs and (result.shortfalls or result.skipped_meets):
+        # Nothing can be posted, but show why (e.g. every returning member is skipping).
+        say(logic.format_preview(result, f"Week {_week_number(conn)}", [] if pool else None))
+        return
     if not result.pairs and not pool_pairs:
         say("Nothing to pair yet. Add new and returning members (`umhey new ...`, `umhey old ...`) "
             "or invite people to open umheys (`umhey invite`).")
@@ -630,8 +634,15 @@ def _eligible(state, new_pairs):
 
 
 def _changed_since_preview(state):
-    """True if anyone skipped, unskipped, joined or left since the preview."""
-    return _eligible(state, _preview["pairs"]) != _preview["eligible"]
+    """True if someone in the preview skipped or left, or someone newly
+    became available (unskipped or joined). Changes that don't touch this
+    round, like an unpaired returning member skipping, don't count."""
+    before = _preview["eligible"][0] | _preview["eligible"][1]
+    now_lists, now_pool = _eligible(state, _preview["pairs"])
+    now = now_lists | now_pool
+    dropped = _preview["people"] - now
+    added = now - before
+    return bool(dropped or added)
 
 
 def _handle_post(conn, say, client, user_id):
@@ -643,7 +654,8 @@ def _handle_post(conn, say, client, user_id):
     if not channel_id:
         say("Set the channel first with `umhey channel #channel-name`.")
         return
-    if _changed_since_preview(store.load_state(conn)):
+    current = store.load_state(conn)
+    if _changed_since_preview(current):
         _preview = None
         say("Someone in this preview skipped or left since you generated it. Run `umhey generate` again.")
         return
@@ -662,7 +674,8 @@ def _handle_post(conn, say, client, user_id):
     try:
         # Advance the week counter in the same transaction save_round commits.
         store.set_setting(conn, "week_number", _week_number(conn) + 1)
-        store.save_round(conn, user_id, pairs, label, pool_pairs)
+        store.save_round(conn, user_id, pairs, label, pool_pairs,
+                         sorted(current.get("skips", set())))
     except Exception as e:
         print(f"🔴 Umheys posted but not saved to history: {e}")
         say(f"Posted {total} umheys in <#{channel_id}>, but they were not saved to history, "

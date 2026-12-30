@@ -130,6 +130,7 @@ def internship_digest_job():
     new_listings = []
     subscriptions_by_user = {}
     moved_notice = ""
+    sent_any = False
     try:
         db_url = os.environ.get("DATABASE_URL")
         conn = psycopg2.connect(db_url)
@@ -156,9 +157,6 @@ def internship_digest_job():
             cur.execute("SELECT 1 FROM umhey_settings WHERE key = 'jobs_moved_notice_sent'")
             if cur.fetchone() is None:
                 moved_notice = MOVED_NOTICE
-                cur.execute("INSERT INTO umhey_settings (key, value) VALUES ('jobs_moved_notice_sent', '1') "
-                            "ON CONFLICT (key) DO NOTHING")
-                conn.commit()
 
     except (Exception, psycopg2.DatabaseError) as error:
         print(f"🔴 Error in internship_digest_job (database phase): {error}")
@@ -203,7 +201,21 @@ def internship_digest_job():
             dm_channel_id = dm['channel']['id']
             jobs_app.client.chat_postMessage(channel=dm_channel_id, text=digest_text)
             print(f"--- Internship digest sent to {user_id} ---")
+            sent_any = True
         except Exception as api_error:
             print(f"🔴 Error sending internship digest to {user_id}: {api_error}")
+
+    if moved_notice and sent_any:
+        # Mark the one-time "moved to UMA Jobs" line as sent only once a digest
+        # actually went out, so a failed first run shows it next time.
+        try:
+            conn = psycopg2.connect(os.environ.get("DATABASE_URL"))
+            with conn.cursor() as cur:
+                cur.execute("INSERT INTO umhey_settings (key, value) VALUES ('jobs_moved_notice_sent', '1') "
+                            "ON CONFLICT (key) DO NOTHING")
+            conn.commit()
+            conn.close()
+        except Exception as error:
+            print(f"🔴 Couldn't save jobs_moved_notice_sent: {error}")
 
     print("--- Internship Digest Job Finished ---")
