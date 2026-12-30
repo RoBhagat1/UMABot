@@ -110,6 +110,16 @@ def setup_database():
         "ALTER TABLE umhey_pairings ADD COLUMN IF NOT EXISTS done_at TIMESTAMPTZ;",
         "ALTER TABLE umhey_rounds ADD COLUMN IF NOT EXISTS reminded_at TIMESTAMPTZ;",
         "ALTER TABLE umhey_rounds ADD COLUMN IF NOT EXISTS label TEXT;",
+        "ALTER TABLE umhey_pairings ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'new';",
+        """CREATE TABLE IF NOT EXISTS umhey_pool (
+            user_id TEXT PRIMARY KEY,
+            status TEXT NOT NULL CHECK (status IN ('in', 'out', 'declined')),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );""",
+        """CREATE TABLE IF NOT EXISTS umhey_skips (
+            user_id TEXT PRIMARY KEY,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );""",
     ]
     conn = None
     cur = None

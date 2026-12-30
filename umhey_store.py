@@ -119,9 +119,16 @@ def load_state(conn):
         members = cur.fetchall()
         cur.execute("SELECT new_id, old_id, kind FROM umhey_prefs ORDER BY new_id, old_id")
         prefs = cur.fetchall()
-        cur.execute("SELECT new_id, old_id, COUNT(*) FROM umhey_pairings GROUP BY new_id, old_id")
-        history = {(n, o): c for n, o, c in cur.fetchall()}
-    return {
+        cur.execute("SELECT new_id, old_id, kind, COUNT(*) FROM umhey_pairings "
+                    "GROUP BY new_id, old_id, kind")
+        history = {}
+        for n, o, kind, c in cur.fetchall():
+            history[(n, o)] = history.get((n, o), 0) + c
+            if kind == "pool":
+                # Pool pairs are stored (smaller id, larger id); count them both
+                # ways so new-member pairing sees them too.
+                history[(o, n)] = history.get((o, n), 0) + c
+    state = {
         "new_counts": {uid: (wc if wc is not None else default_count)
                        for uid, role, wc in members if role == "new"},
         "count_overrides": {uid: wc for uid, role, wc in members
@@ -139,9 +146,12 @@ def load_state(conn):
         "channel_id": get_setting(conn, "channel_id"),
         "default_count": default_count,
     }
+    state["pool"] = pool_members(conn)
+    state["skips"] = skips(conn)
+    return state
 
 
-def save_round(conn, posted_by, pairs, label=None):
+def save_round(conn, posted_by, pairs, label=None, pool_pairs=()):
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO umhey_rounds (posted_by, label) VALUES (%s, %s) RETURNING id",
@@ -157,6 +167,13 @@ def save_round(conn, posted_by, pairs, label=None):
                 "DELETE FROM umhey_prefs WHERE new_id = %s AND old_id = %s AND kind = 'meet'",
                 (n, o),
             )
+        for a, b in pool_pairs:
+            cur.execute(
+                "INSERT INTO umhey_pairings (round_id, new_id, old_id, kind) VALUES (%s, %s, %s, 'pool')",
+                (round_id, a, b),
+            )
+        # A skip covers one round.
+        cur.execute("DELETE FROM umhey_skips")
     conn.commit()
     return round_id
 
@@ -217,3 +234,42 @@ def mark_undone(conn, round_id, pairs):
             )
             changed += cur.rowcount
     return changed
+
+
+def set_pool_status(conn, user_id, status):
+    with conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO umhey_pool (user_id, status) VALUES (%s, %s) "
+            "ON CONFLICT (user_id) DO UPDATE SET status = EXCLUDED.status, updated_at = NOW()",
+            (user_id, status),
+        )
+
+
+def pool_members(conn):
+    with conn.cursor() as cur:
+        cur.execute("SELECT user_id FROM umhey_pool WHERE status = 'in' ORDER BY updated_at")
+        return [row[0] for row in cur.fetchall()]
+
+
+def pool_answered(conn):
+    with conn.cursor() as cur:
+        cur.execute("SELECT user_id FROM umhey_pool")
+        return {row[0] for row in cur.fetchall()}
+
+
+def add_skip(conn, user_id):
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO umhey_skips (user_id) VALUES (%s) ON CONFLICT DO NOTHING", (user_id,))
+        return cur.rowcount > 0
+
+
+def remove_skip(conn, user_id):
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM umhey_skips WHERE user_id = %s", (user_id,))
+        return cur.rowcount > 0
+
+
+def skips(conn):
+    with conn.cursor() as cur:
+        cur.execute("SELECT user_id FROM umhey_skips")
+        return {row[0] for row in cur.fetchall()}
