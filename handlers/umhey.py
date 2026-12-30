@@ -65,6 +65,7 @@ HELP_TEXT = """*Umhey commands* (DM these to me):
 _People check in by posting a photo in the umhey channel tagging their partner. Wednesdays at noon, I DM a reminder to anyone who hasn't._
 *Open umheys* (anyone ↔ anyone, one partner a week)
 • `umhey invite`: DM everyone who hasn't answered yet a Join / No thanks invite
+• `umhey invite @a @b`: send the invite to just those people (good for testing)
 • `umhey pool`: see who joined; `umhey pool remove @a` takes someone out
 _Open pairs go out with each `umhey generate` / `umhey post`. Anyone with a new-member umhey that week sits out the pool._
 *Anyone*
@@ -218,10 +219,14 @@ def _invite_blocks():
     ]
 
 
-def _handle_invite(conn, say, client):
-    answered = store.pool_answered(conn)
-    targets = [u for u in all_workspace_user_ids(client)
-               if u not in answered and u != BOT_USER_ID]
+def _handle_invite(conn, say, client, ids=()):
+    if ids:
+        # `umhey invite @a @b`: just these people, even if they already answered.
+        targets = [u for u in dict.fromkeys(ids) if u != BOT_USER_ID]
+    else:
+        answered = store.pool_answered(conn)
+        targets = [u for u in all_workspace_user_ids(client)
+                   if u not in answered and u != BOT_USER_ID]
     if not targets:
         say("Everyone has already answered the invite.")
         return
@@ -506,7 +511,7 @@ def _handle_one(message, say, client):
             say(_send_reminders(conn, client, rnd) if rnd else "No umheys posted yet.")
 
         elif sub == "invite":
-            _handle_invite(conn, say, client)
+            _handle_invite(conn, say, client, ids)
 
         elif sub == "pool":
             if arg == "remove":

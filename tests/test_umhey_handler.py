@@ -506,3 +506,12 @@ def test_post_clears_only_skips_it_saw(h, monkeypatch):
     dm(h, "umhey generate", said, client)
     dm(h, "umhey post", said, client)
     assert set(saved[0][5]) == {"S1"}
+
+
+def test_invite_specific_people_only(h, monkeypatch):
+    monkeypatch.setattr(h.store, "pool_answered", lambda c: {"A"})
+    said, client = [], Client()
+    dm(h, "umhey invite <@A> <@Q>", said, client)
+    # Named people get it even if they already answered (handy for testing).
+    assert [p["channel"] for p in client.posts] == ["DA", "DQ"]
+    assert "Sent the invite to 2 members" in said[-1]
