@@ -57,12 +57,27 @@ def matching_listings(listings, prefs) -> List[dict]:
     return [listing for listing in listings if matches(listing, prefs)]
 
 
+def slack_escape(text) -> str:
+    """Makes third-party text safe to put in Slack mrkdwn, on one line."""
+    text = (text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return re.sub(r"[\r\n]+", " ", text)
+
+
+def format_listing(listing) -> str:
+    """One digest bullet. The link is left out unless it's a plain web URL."""
+    line = (
+        f"• *{slack_escape(listing['title'])}* at {slack_escape(listing['company'])} "
+        f"({slack_escape(listing['location'])})"
+    )
+    url = listing["redirect_url"] or ""
+    if re.fullmatch(r"https?://[^<>|\s]*", url):
+        line += f"\n  {url}"
+    return line
+
+
 def format_digest(listings) -> str:
     blocks = ["📋 *New jobs matching your alerts (posted in the last 24 hours):*"]
-    blocks += [
-        f"• *{listing['title']}* at {listing['company']} ({listing['location']})\n  {listing['redirect_url']}"
-        for listing in listings[:MAX_DIGEST_JOBS]
-    ]
+    blocks += [format_listing(listing) for listing in listings[:MAX_DIGEST_JOBS]]
     extra = len(listings) - MAX_DIGEST_JOBS
     if extra > 0:
         blocks.append(f"+{extra} more. Narrow your alerts to see fewer.")

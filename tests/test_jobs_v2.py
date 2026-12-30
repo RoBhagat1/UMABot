@@ -1,6 +1,8 @@
+import pytest
+
 from jobs_v2 import (
     format_digest, format_prefs, matches, matching_listings, parse_terms,
-    validate_prefs,
+    slack_escape, validate_prefs,
 )
 
 
@@ -64,13 +66,13 @@ def test_validate_prefs():
 
 
 def listing(i):
-    return {"title": f"T{i}", "company": "C", "location": "L", "redirect_url": f"u{i}"}
+    return {"title": f"T{i}", "company": "C", "location": "L", "redirect_url": f"https://u{i}"}
 
 
 def test_digest_lines():
     assert format_digest([listing(1)]) == (
         "📋 *New jobs matching your alerts (posted in the last 24 hours):*\n\n"
-        "• *T1* at C (L)\n  u1\n\n"
+        "• *T1* at C (L)\n  https://u1\n\n"
         "Change your alerts: DM me `jobs`."
     )
 
@@ -79,6 +81,30 @@ def test_digest_cap():
     text = format_digest([listing(i) for i in range(25)])
     assert text.count("•") == 20 and "+5 more" in text and "DM me `jobs`" in text
     assert "more" not in format_digest([listing(i) for i in range(20)])
+
+
+def test_slack_escape():
+    assert slack_escape("a & <b> &lt;") == "a &amp; &lt;b&gt; &amp;lt;"
+    assert slack_escape("one\r\ntwo\nthree\rfour") == "one two three four"
+    assert slack_escape(None) == ""
+
+
+def test_digest_escapes_job_text():
+    text = format_digest([{**listing(1), "title": "<!channel> Intern",
+                           "company": "A&B", "location": "<!here>"}])
+    assert "• *&lt;!channel&gt; Intern* at A&amp;B (&lt;!here&gt;)\n  https://u1" in text
+
+
+@pytest.mark.parametrize("url", ["javascript:x", "https://a|b", "https://a<b", "https://a>b",
+                                 "https://a b", "https://a\nb", "", None])
+def test_digest_omits_unsafe_link(url):
+    text = format_digest([{**listing(1), "redirect_url": url}])
+    assert "• *T1* at C (L)\n\nChange your alerts" in text
+
+
+@pytest.mark.parametrize("url", ["https://example.com/j?a=1&b=2", "http://example.com/j"])
+def test_digest_keeps_web_link(url):
+    assert f"(L)\n  {url}\n\n" in format_digest([{**listing(1), "redirect_url": url}])
 
 
 def test_format_prefs():

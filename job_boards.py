@@ -176,6 +176,11 @@ def _matched_categories(title):
     return matched
 
 
+def _matched_levels(title):
+    """Returns the level keys ("intern", "newgrad") this title matches."""
+    return [level for level, pattern in LEVEL_PATTERNS.items() if pattern.search(title)]
+
+
 def _in_window(created_at, now):
     min_created = now - timedelta(hours=MAX_AGE_HOURS)
     max_created = now - timedelta(hours=MIN_AGE_HOURS)
@@ -195,9 +200,10 @@ def _fetch_greenhouse(company, token, now):
     for job in payload.get("jobs", []):
         try:
             title = job.get("title", "")
-            categories = _matched_categories(title)
-            if not categories:
+            levels = _matched_levels(title)
+            if not levels:
                 continue
+            categories = _matched_categories(title)
 
             published_raw = job.get("first_published")
             if not published_raw:
@@ -226,6 +232,7 @@ def _fetch_greenhouse(company, token, now):
                 "redirect_url": job.get("absolute_url", ""),
                 "created": created_at,
                 "categories": categories,
+                "levels": levels,
             })
         except Exception as error:
             print(f"🔴 Skipping malformed Greenhouse job at {company} ({token}): {error}")
@@ -251,9 +258,10 @@ def _fetch_lever(company, token, now):
     for job in payload:
         try:
             title = job.get("text", "")
-            categories = _matched_categories(title)
-            if not categories:
+            levels = _matched_levels(title)
+            if not levels:
                 continue
+            categories = _matched_categories(title)
 
             created_ms = job.get("createdAt")
             if not created_ms:
@@ -279,6 +287,7 @@ def _fetch_lever(company, token, now):
                 "redirect_url": job.get("hostedUrl", ""),
                 "created": created_at,
                 "categories": categories,
+                "levels": levels,
             })
         except Exception as error:
             print(f"🔴 Skipping malformed Lever job at {company} ({token}): {error}")
@@ -319,9 +328,10 @@ def _fetch_amazon(now):
     for job in all_jobs:
         try:
             title = job.get("title", "")
-            categories = _matched_categories(title)
-            if not categories:
+            levels = _matched_levels(title)
+            if not levels:
                 continue
+            categories = _matched_categories(title)
 
             posted_raw = job.get("posted_date")
             if not posted_raw:
@@ -353,6 +363,7 @@ def _fetch_amazon(now):
                 "redirect_url": AMAZON_BASE_JOB_URL + job_path,
                 "created": created_at,
                 "categories": categories,
+                "levels": levels,
             })
         except Exception as error:
             print(f"🔴 Skipping malformed Amazon job: {error}")
@@ -377,9 +388,10 @@ def _fetch_workable(company, token, now):
     for job in payload.get("jobs", []):
         try:
             title = job.get("title", "")
-            categories = _matched_categories(title)
-            if not categories:
+            levels = _matched_levels(title)
+            if not levels:
                 continue
+            categories = _matched_categories(title)
 
             created_raw = job.get("published_on") or job.get("created_at")
             if not created_raw:
@@ -411,6 +423,7 @@ def _fetch_workable(company, token, now):
                 "redirect_url": job_url,
                 "created": created_at,
                 "categories": categories,
+                "levels": levels,
             })
         except Exception as error:
             print(f"🔴 Skipping malformed Workable job at {company} ({token}): {error}")
@@ -435,9 +448,10 @@ def _fetch_ashby(company, token, now):
     for job in payload.get("jobs", []):
         try:
             title = job.get("title", "")
-            categories = _matched_categories(title)
-            if not categories:
+            levels = _matched_levels(title)
+            if not levels:
                 continue
+            categories = _matched_categories(title)
 
             published_raw = job.get("publishedAt")
             if not published_raw:
@@ -466,6 +480,7 @@ def _fetch_ashby(company, token, now):
                 "redirect_url": job_url,
                 "created": created_at,
                 "categories": categories,
+                "levels": levels,
             })
         except Exception as error:
             print(f"🔴 Skipping malformed Ashby job at {company} ({token}): {error}")
@@ -508,9 +523,10 @@ def _fetch_career_site_api(company, host, now):
         try:
             data = job.get("data", {})
             title = data.get("title", "")
-            categories = _matched_categories(title)
-            if not categories:
+            levels = _matched_levels(title)
+            if not levels:
                 continue
+            categories = _matched_categories(title)
 
             posted_raw = data.get("posted_date")
             if not posted_raw:
@@ -541,6 +557,7 @@ def _fetch_career_site_api(company, host, now):
                 "redirect_url": job_url,
                 "created": created_at,
                 "categories": categories,
+                "levels": levels,
             })
         except Exception as error:
             print(f"🔴 Skipping malformed career-site-api job at {company} ({host}): {error}")
@@ -590,9 +607,10 @@ def _fetch_workday(company, tenant, dc, site, now):
     for job in all_jobs:
         try:
             title = job.get("title", "")
-            categories = _matched_categories(title)
-            if not categories:
+            levels = _matched_levels(title)
+            if not levels:
                 continue
+            categories = _matched_categories(title)
 
             posted_on = job.get("postedOn")
             if not posted_on:
@@ -624,6 +642,7 @@ def _fetch_workday(company, tenant, dc, site, now):
                 "redirect_url": WORKDAY_JOB_BASE_URL_TEMPLATE.format(tenant=tenant, dc=dc, site=site) + external_path,
                 "created": created_at,
                 "categories": categories,
+                "levels": levels,
             })
         except Exception as error:
             print(f"🔴 Skipping malformed Workday job at {company} ({tenant}): {error}")
@@ -635,13 +654,13 @@ def _fetch_workday(company, tenant, dc, site, now):
 def fetch_new_internships():
     """
     Polls every company board in company_boards.json once, and returns every
-    internship posting from the last 24 hours whose title matches at least
-    one entry in CATEGORIES. Each listing is tagged with every category key
-    it matches (e.g. "Product Marketing Intern" tags as both "marketing"
-    and "pm"), so callers can filter per-subscriber without re-scanning.
+    intern or new-grad posting from the last 24 hours. Each listing is tagged
+    with its levels and every category key it matches, possibly none (e.g.
+    "Product Marketing Intern" tags as both "marketing" and "pm"), so callers
+    can filter per-subscriber without re-scanning.
 
     Returns a list of dicts: id, title, company, location, redirect_url,
-    created, categories. A single company's fetch failure is logged and
+    created, categories, levels. A single company's fetch failure is logged and
     skipped — it does not abort the scan of the remaining companies.
     """
     now = datetime.now(timezone.utc)

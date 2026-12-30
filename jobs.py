@@ -8,6 +8,7 @@ from bot import app, jobs_app, JOBS_SEPARATE
 from config import daily_bonus_users, BIRTHDAY_CHANNEL_ID
 from utils import get_user_name
 from job_boards import fetch_new_internships, CATEGORIES
+from jobs_v2 import format_listing
 
 
 def daily_bonus_job():
@@ -178,10 +179,7 @@ def internship_digest_job():
         ]
 
         if matches:
-            digest_lines = [
-                f"• *{listing['title']}* at {listing['company']} ({listing['location']})\n  {listing['redirect_url']}"
-                for listing in matches
-            ]
+            digest_lines = [format_listing(listing) for listing in matches]
             digest_text = (
                 "📋 *New internships (posted in the last 24 hours):*\n\n"
                 + "\n\n".join(digest_lines)
