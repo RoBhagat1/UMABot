@@ -6,20 +6,36 @@ grants coordinator access; coordinators manage lists and post pairings.
 import os
 import random
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 import psycopg2
 
-from bot import app
+from bot import app, BOT_USER_ID
 from config import ADMIN_USER_ID
 import umhey_logic as logic
 import umhey_store as store
+from slack_users import all_workspace_user_ids
 
 MAX_COUNT = 5
 # Commands that change lists or preferences, which makes any preview stale.
 MUTATING = {"new", "old", "remove", "count", "max", "meet", "avoid", "unavoid", "week"}
-COMMANDS = MUTATING | {"help", "admin", "admins", "channel", "status", "generate", "post",
-                       "progress", "remind", "done", "undone"}
+MEMBER_COMMANDS = {"join", "leave", "skip", "unskip"}
+COMMANDS = MUTATING | MEMBER_COMMANDS | {"help", "admin", "admins", "channel", "status", "generate",
+                                         "post", "progress", "remind", "done", "undone", "invite", "pool"}
+INVITE_DELAY = 1.1  # seconds between invite DMs, to stay under Slack's rate limit
+
+INVITE_TEXT = (":wave: UMA is starting open umheys: each week you'd get paired with one "
+               "other member to hang out. Want in?")
+JOINED_TEXT = ("You're in! You'll get your first partner when the next umheys go out. "
+               "DM me `skip week` to sit out a week, or `umhey leave` to stop.")
+DECLINED_TEXT = "No problem. If you change your mind, DM me `umhey join`."
+LEFT_TEXT = "You've left open umheys. DM me `umhey join` any time to come back."
+SKIP_TEXT = "You're skipping next week's umheys. Changed your mind? DM me `unskip`."
+ALREADY_SKIP_TEXT = "You're already skipping next week."
+UNSKIP_TEXT = "You're back in for next week's umheys."
+NOT_SKIPPING_TEXT = "You weren't skipping."
+SKIP_PATTERN = re.compile(r"^\s*(un)?skip(\s+week)?\s*[.!]?\s*$", re.IGNORECASE)
 REMIND_AFTER = timedelta(days=2)
 
 # Last generated preview, waiting for `umhey post`. Lost on restart (the bot
@@ -104,6 +120,121 @@ def handle_umhey_photo(message, client):
     finally:
         if conn is not None:
             conn.close()
+
+
+# --- Open pool: member side ----------------------------------------------------
+
+def _member_command(conn, user_id, sub):
+    """join / leave / skip / unskip for anyone. Returns the reply text."""
+    if sub == "join":
+        store.set_pool_status(conn, user_id, "in")
+        conn.commit()
+        return JOINED_TEXT
+    if sub == "leave":
+        store.set_pool_status(conn, user_id, "out")
+        conn.commit()
+        return LEFT_TEXT
+    if sub == "skip":
+        ok = store.add_skip(conn, user_id)
+        conn.commit()
+        return SKIP_TEXT if ok else ALREADY_SKIP_TEXT
+    ok = store.remove_skip(conn, user_id)
+    conn.commit()
+    return UNSKIP_TEXT if ok else NOT_SKIPPING_TEXT
+
+
+@app.message(SKIP_PATTERN)
+def handle_skip(message, say):
+    if message.get("channel_type") != "im" or "bot_id" in message or "user" not in message:
+        return
+    m = SKIP_PATTERN.match(message.get("text", ""))
+    conn = None
+    try:
+        conn = _connect()
+        say(_member_command(conn, message["user"], "unskip" if m.group(1) else "skip"))
+    except Exception as e:
+        print(f"🔴 Error handling skip: {e}")
+        say("Sorry, something went wrong. Try again in a minute.")
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _pool_button(body, client, status, text, replace):
+    conn = None
+    try:
+        conn = _connect()
+        store.set_pool_status(conn, body["user"]["id"], status)
+        conn.commit()
+    except Exception as e:
+        print(f"🔴 Error handling umhey button ({status}): {e}")
+        text = "Sorry, something went wrong. DM me `umhey join` or `umhey leave` instead."
+        replace = False
+    finally:
+        if conn is not None:
+            conn.close()
+    channel = body["channel"]["id"]
+    if replace:
+        client.chat_update(channel=channel, ts=body["message"]["ts"], text=text, blocks=[])
+    else:
+        client.chat_postMessage(channel=channel, text=text)
+
+
+@app.action("umhey_join")
+def handle_umhey_join(ack, body, client):
+    ack()
+    _pool_button(body, client, "in", JOINED_TEXT, replace=True)
+
+
+@app.action("umhey_decline")
+def handle_umhey_decline(ack, body, client):
+    ack()
+    _pool_button(body, client, "declined", DECLINED_TEXT, replace=True)
+
+
+@app.action("umhey_leave")
+def handle_umhey_leave(ack, body, client):
+    ack()
+    # Keep the pairing message; reply under it instead.
+    _pool_button(body, client, "out", LEFT_TEXT, replace=False)
+
+
+def _invite_blocks():
+    return [
+        {"type": "section", "text": {"type": "mrkdwn", "text": INVITE_TEXT}},
+        {"type": "actions", "elements": [
+            {"type": "button", "action_id": "umhey_join", "style": "primary",
+             "text": {"type": "plain_text", "text": "Join umheys"}},
+            {"type": "button", "action_id": "umhey_decline",
+             "text": {"type": "plain_text", "text": "No thanks"}},
+        ]},
+    ]
+
+
+def _handle_invite(conn, say, client):
+    answered = store.pool_answered(conn)
+    targets = [u for u in all_workspace_user_ids(client)
+               if u not in answered and u != BOT_USER_ID]
+    if not targets:
+        say("Everyone has already answered the invite.")
+        return
+    say(f"Sending the open umhey invite to {len(targets)} member(s)... this takes about "
+        f"{max(1, round(len(targets) * INVITE_DELAY / 60))} min.")
+    failed = []
+    for i, uid in enumerate(targets):
+        if i:
+            time.sleep(INVITE_DELAY)
+        try:
+            channel = client.conversations_open(users=uid)["channel"]["id"]
+            client.chat_postMessage(channel=channel, text=INVITE_TEXT, blocks=_invite_blocks())
+        except Exception as e:
+            print(f"🔴 Couldn't send umhey invite to {uid}: {e}")
+            failed.append(uid)
+    sent = len(targets) - len(failed)
+    msg = f"Sent the invite to {sent} member{'s' if sent != 1 else ''}."
+    if failed:
+        msg += f" Couldn't DM: {_mentions(failed)}"
+    say(msg)
 
 
 # --- Wednesday reminders -----------------------------------------------------
@@ -211,6 +342,10 @@ def _handle_one(message, say, client):
     conn = None
     try:
         conn = _connect()
+
+        if sub in MEMBER_COMMANDS:
+            say(_member_command(conn, user_id, sub))
+            return
 
         if sub in ("admin", "admins"):
             if user_id != ADMIN_USER_ID:
@@ -363,6 +498,22 @@ def _handle_one(message, say, client):
             rnd = store.latest_round(conn)
             say(_send_reminders(conn, client, rnd) if rnd else "No umheys posted yet.")
 
+        elif sub == "invite":
+            _handle_invite(conn, say, client)
+
+        elif sub == "pool":
+            if arg == "remove":
+                if not ids:
+                    say("Use `umhey pool remove @person`.")
+                    return
+                for u in ids:
+                    store.set_pool_status(conn, u, "out")
+                conn.commit()
+                say(f"Took {_mentions(ids)} out of open umheys.")
+            else:
+                pool = store.pool_members(conn)
+                say(f"Open umheys ({len(pool)}): {_mentions(pool)}")
+
         elif sub == "generate":
             _handle_generate(conn, say)
 
@@ -422,6 +573,8 @@ def _status_text(state, week):
         f"Returning ({len(old_lines)}): " + (", ".join(old_lines) or "(none)"),
         "Must-meet next round: " + (", ".join(f"<@{n}> → <@{o}>" for n, o in state["must_meet"]) or "(none)"),
         "Avoid: " + (", ".join(f"<@{n}> → <@{o}>" for n, o in sorted(state["avoid"])) or "(none)"),
+        f"Open pool ({len(state.get('pool', []))}): " + _mentions(state.get("pool", [])),
+        "Skipping next round: " + _mentions(sorted(state.get("skips", set()))),
     ])
 
 

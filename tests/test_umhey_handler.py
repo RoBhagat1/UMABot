@@ -9,6 +9,9 @@ def h(monkeypatch):
     class App:
         def message(self, *a, **k):
             return lambda f: f
+
+        def action(self, *a, **k):
+            return lambda f: f
     bot = types.ModuleType("bot"); bot.app = App(); bot.BOT_USER_ID = "B"
     pg = types.ModuleType("psycopg2")
 
@@ -31,6 +34,7 @@ def h(monkeypatch):
     monkeypatch.setattr(mod.store, "get_role", lambda c, u: {"A": "new", "X": "old", "Y": "old"}.get(u))
     for name in ("add_pref", "remove_pref", "set_members", "remove_member", "set_count", "set_setting"):
         monkeypatch.setattr(mod.store, name, lambda *a, **k: True)
+    monkeypatch.setattr(mod, "INVITE_DELAY", 0)
     yield mod
     sys.modules.pop("handlers.umhey", None)
 
@@ -47,6 +51,13 @@ class Client:
 
     def chat_postMessage(self, **k):
         self.posts.append(k)
+
+    def users_list(self, cursor=None, limit=200):
+        return {"members": [{"id": "A"}, {"id": "M"}, {"id": "BOT", "is_bot": True},
+                            {"id": "GONE", "deleted": True}, {"id": "USLACKBOT"}]}
+
+    def chat_update(self, **k):
+        self.posts.append({"update": True, **k})
 
     def reactions_add(self, **k):
         self.posts.append({"reaction": k["name"], "channel": k["channel"], "ts": k["timestamp"]})
@@ -283,3 +294,64 @@ def test_manual_done_and_undone(h, monkeypatch):
     assert undone == [("A", "Y")]
     h.handle_umhey({"channel_type": "im", "user": "U0", "text": "umhey done <@A>"}, said.append, client)
     assert len(marked) == 3 and "coordinators" in said[-1]
+
+
+
+# --- Open pool: member commands, buttons, invite ---
+
+def test_invite_dms_only_unanswered_members(h, monkeypatch):
+    monkeypatch.setattr(h.store, "pool_answered", lambda c: {"A"})
+    said, client = [], Client()
+    dm(h, "umhey invite", said, client)
+    assert [p["channel"] for p in client.posts] == ["DM"], said
+    ids = [e["action_id"] for b in client.posts[0]["blocks"] if b["type"] == "actions" for e in b["elements"]]
+    assert ids == ["umhey_join", "umhey_decline"]
+    assert "Sent the invite to 1 member" in said[-1]
+
+
+def test_invite_needs_coordinator(h):
+    said, client = [], Client()
+    h.handle_umhey({"channel_type": "im", "user": "Z", "text": "umhey invite"}, said.append, client)
+    assert client.posts == [] and said == ["Only umhey coordinators can do that."]
+
+
+def test_skip_and_unskip_by_any_member(h, monkeypatch):
+    calls = []
+    monkeypatch.setattr(h.store, "add_skip", lambda c, u: calls.append(("skip", u)) or True)
+    monkeypatch.setattr(h.store, "remove_skip", lambda c, u: calls.append(("unskip", u)) or True)
+    said = []
+    for text in ("skip week", "Skip", "unskip"):
+        h.handle_skip({"channel_type": "im", "user": "Z", "text": text}, said.append)
+    h.handle_umhey({"channel_type": "im", "user": "Z", "text": "umhey skip"}, said.append, Client())
+    assert calls == [("skip", "Z"), ("skip", "Z"), ("unskip", "Z"), ("skip", "Z")]
+    assert "skipping next week" in said[0] and "back in" in said[2]
+
+
+def test_skip_ignored_in_channels(h, monkeypatch):
+    calls = []
+    monkeypatch.setattr(h.store, "add_skip", lambda c, u: calls.append(u) or True)
+    said = []
+    h.handle_skip({"channel_type": "channel", "user": "Z", "text": "skip week"}, said.append)
+    assert calls == [] and said == []
+
+
+def test_join_leave_commands(h, monkeypatch):
+    statuses = []
+    monkeypatch.setattr(h.store, "set_pool_status", lambda c, u, s: statuses.append((u, s)))
+    said = []
+    h.handle_umhey({"channel_type": "im", "user": "Z", "text": "umhey join"}, said.append, Client())
+    h.handle_umhey({"channel_type": "im", "user": "Z", "text": "umhey leave"}, said.append, Client())
+    assert statuses == [("Z", "in"), ("Z", "out")]
+    assert "You're in" in said[0] and "left" in said[1]
+
+
+def test_join_button_sets_status_and_updates_message(h, monkeypatch):
+    statuses, acks = [], []
+    monkeypatch.setattr(h.store, "set_pool_status", lambda c, u, s: statuses.append((u, s)))
+    client = Client()
+    body = {"user": {"id": "Z"}, "channel": {"id": "DZ"}, "message": {"ts": "1.0"}}
+    h.handle_umhey_join(lambda: acks.append(1), body, client)
+    h.handle_umhey_decline(lambda: acks.append(1), body, client)
+    assert statuses == [("Z", "in"), ("Z", "declined")] and acks == [1, 1]
+    assert client.posts[0]["update"] and "You're in" in client.posts[0]["text"]
+    assert "umhey join" in client.posts[1]["text"]
