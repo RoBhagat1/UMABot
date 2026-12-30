@@ -251,3 +251,10 @@ def test_format_pool_lines_and_dms():
     dms = logic.format_pool_dms(pairs, "Week 3")
     assert set(dms) == {"A", "B", "C", "D", "E"}
     assert "<@D>" in dms["C"] and "<@E>" in dms["C"] and "<@B>" in dms["A"]
+
+
+def test_format_post_pool_only_and_both():
+    only = logic.format_post([], "Week 2", pool_pairs=[("A", "B")])
+    assert "Open umheys" in only and "<@A> ↔ <@B>" in only and "→" not in only
+    both = logic.format_post([("N", "O")], "Week 2", pool_pairs=[("A", "B")])
+    assert both.index("<@N> → <@O>") < both.index("Open umheys")

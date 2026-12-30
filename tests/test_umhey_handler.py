@@ -355,3 +355,92 @@ def test_join_button_sets_status_and_updates_message(h, monkeypatch):
     assert statuses == [("Z", "in"), ("Z", "declined")] and acks == [1, 1]
     assert client.posts[0]["update"] and "You're in" in client.posts[0]["text"]
     assert "umhey join" in client.posts[1]["text"]
+
+
+# --- Open pool: generate and post ---
+
+def _pool_people(said_text):
+    import re as _re
+    return set(_re.findall(r"<@(\w+)>", said_text.split("Open umheys", 1)[1])) if "Open umheys" in said_text else set()
+
+
+def test_generate_keeps_new_member_umheys_out_of_pool(h):
+    state = h.store.load_state(None)
+    state["pool"] = ["X", "P", "Q", "R"]
+    for _ in range(10):
+        said = []
+        dm(h, "umhey generate", said, Client())
+        pool_part = said[-1].split("Open umheys", 1)[1]
+        # A→X or A→Y; whoever got A sits out the pool
+        paired_old = h._preview["pairs"][0][1]
+        assert paired_old not in {u for p in h._preview["pool_pairs"] for u in p}
+        if paired_old == "X":
+            assert sorted(h.logic.pool_groups(h._preview["pool_pairs"])[0]) == ["P", "Q", "R"]
+
+
+def test_generate_leaves_skippers_out_of_everything(h):
+    state = h.store.load_state(None)
+    state["pool"] = ["P", "Q", "R"]
+    state["skips"] = {"P", "A"}
+    said = []
+    dm(h, "umhey generate", said, Client())
+    assert h._preview["pairs"] == []
+    assert h._preview["pool_pairs"] == [("Q", "R")]
+
+
+def test_post_refuses_when_someone_skipped_after_generate(h, monkeypatch):
+    monkeypatch.setattr(h.store, "save_round", lambda *a: 1)
+    state = h.store.load_state(None)
+    state["pool"] = ["P", "Q"]
+    said, client = [], Client()
+    dm(h, "umhey generate", said, client)
+    state["skips"] = {"Q"}
+    dm(h, "umhey post", said, client)
+    assert client.posts == []
+    assert "skipped or left" in said[-1] and "generate" in said[-1]
+
+
+def test_post_refuses_when_someone_left_pool_after_generate(h, monkeypatch):
+    monkeypatch.setattr(h.store, "save_round", lambda *a: 1)
+    state = h.store.load_state(None)
+    state["pool"] = ["P", "Q"]
+    said, client = [], Client()
+    dm(h, "umhey generate", said, client)
+    state["pool"] = ["P"]
+    dm(h, "umhey post", said, client)
+    assert client.posts == [] and "skipped or left" in said[-1]
+
+
+def test_post_sends_both_kinds(h, monkeypatch):
+    saved = []
+    monkeypatch.setattr(h.store, "save_round", lambda *a: saved.append(a) or 1)
+    state = h.store.load_state(None)
+    state["pool"] = ["P", "Q"]
+    said, client = [], Client()
+    dm(h, "umhey generate", said, client)
+    dm(h, "umhey post", said, client)
+    channel = [p for p in client.posts if p["channel"] == "C1"]
+    assert len(channel) == 1 and "Open umheys" in channel[0]["text"] and "<@P> ↔ <@Q>" in channel[0]["text"]
+    assert saved[0][4] == [("P", "Q")]
+    pool_dms = [p for p in client.posts if p["channel"] in ("DP", "DQ")]
+    assert len(pool_dms) == 2
+    for p in pool_dms:
+        ids = [e["action_id"] for b in p["blocks"] if b["type"] == "actions" for e in b["elements"]]
+        assert ids == ["umhey_leave"]
+
+
+def test_generate_with_only_pool(h, monkeypatch):
+    state = h.store.load_state(None)
+    state["new_counts"] = {}
+    state["pool"] = ["P", "Q"]
+    said = []
+    dm(h, "umhey generate", said, Client())
+    assert h._preview["pool_pairs"] == [("P", "Q")] and "Open umheys" in said[-1]
+
+
+def test_generate_with_nothing(h):
+    state = h.store.load_state(None)
+    state["new_counts"] = {}
+    said = []
+    dm(h, "umhey generate", said, Client())
+    assert h._preview is None and "umhey invite" in said[-1]

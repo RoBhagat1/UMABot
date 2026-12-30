@@ -103,9 +103,12 @@ def _pair_lines(pairs: List[Pair]) -> List[str]:
             for n, olds in grouped.items()]
 
 
-def format_post(pairs: List[Pair], label: str) -> str:
+def format_post(pairs: List[Pair], label: str, pool_pairs: List[Pair] = ()) -> str:
     lines = [f":wave: *Umheys for {label}*"]
     lines += _pair_lines(pairs)
+    if pool_pairs:
+        lines.append("*Open umheys*")
+        lines += format_pool_lines(pool_pairs)
     lines.append("Reach out and find a time to hang out this week!")
     return "\n".join(lines)
 
@@ -132,9 +135,16 @@ def format_dms(pairs: List[Pair], label: str) -> Dict[str, str]:
     return dms
 
 
-def format_preview(result: PairingResult, label: str) -> str:
+def format_preview(result: PairingResult, label: str,
+                   pool_pairs: Optional[List[Pair]] = None) -> str:
     lines = [f"*Preview: umheys for {label}* ({len(result.pairs)} pairs)"]
-    lines += _pair_lines(result.pairs) or ["(no pairs)"]
+    lines += _pair_lines(result.pairs) or ["(no new-member pairs)"]
+    if pool_pairs is not None:
+        if pool_pairs:
+            lines.append(f"\n*Open umheys* ({len(pool_groups(pool_pairs))} groups)")
+            lines += format_pool_lines(pool_pairs)
+        else:
+            lines.append("\nOpen umheys: not enough people this week.")
     if result.shortfalls:
         lines.append("\n:warning: Not enough eligible returning members for "
                      "(add returning members or raise `umhey max`):")

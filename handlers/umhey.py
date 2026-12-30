@@ -580,64 +580,103 @@ def _status_text(state, week):
 
 def _handle_generate(conn, say):
     global _preview
+    _preview = None
     state = store.load_state(conn)
-    if not state["new_counts"] or not state["old_ids"]:
-        say("Add new members (`umhey new ...`) and returning members (`umhey old ...`) first.")
+    skips = state.get("skips", set())
+    pool = state.get("pool", [])
+    new_counts = {u: c for u, c in state["new_counts"].items() if u not in skips}
+    old_ids = [u for u in state["old_ids"] if u not in skips]
+    rng = random.Random()
+    if new_counts and old_ids:
+        result = logic.make_pairings(
+            new_counts, old_ids, state["history"], state["must_meet"], state["avoid"], rng,
+            old_max=state["old_max"],
+        )
+    else:
+        result = logic.PairingResult()
+    # Keep umheys to a minimum: anyone with a new-member umhey this week sits out the pool.
+    busy = {u for p in result.pairs for u in p} | set(skips)
+    pool_pairs = logic.make_pool_pairings(pool, state["history"], state["avoid"], busy, rng)
+    if not result.pairs and not pool_pairs:
+        say("Nothing to pair yet. Add new and returning members (`umhey new ...`, `umhey old ...`) "
+            "or invite people to open umheys (`umhey invite`).")
         return
-    result = logic.make_pairings(
-        state["new_counts"], state["old_ids"], state["history"],
-        state["must_meet"], state["avoid"], random.Random(),
-        old_max=state["old_max"],
-    )
     label = f"Week {_week_number(conn)}"
-    _preview = {"pairs": result.pairs, "label": label}
-    say(logic.format_preview(result, label))
+    people = {u for p in result.pairs + pool_pairs for u in p}
+    _preview = {"pairs": result.pairs, "pool_pairs": pool_pairs, "label": label, "people": people}
+    say(logic.format_preview(result, label, pool_pairs if pool else None))
+
+
+def _changed_since_preview(state):
+    """People in the preview who have since skipped, or left the pool."""
+    pool_people = {u for p in _preview["pool_pairs"] for u in p}
+    return (_preview["people"] & set(state.get("skips", set()))) | (pool_people - set(state.get("pool", [])))
 
 
 def _handle_post(conn, say, client, user_id):
     global _preview
-    if not _preview or not _preview["pairs"]:
+    if not _preview or not (_preview["pairs"] or _preview["pool_pairs"]):
         say("Nothing to post. Run `umhey generate` first.")
         return
     channel_id = store.get_setting(conn, "channel_id")
     if not channel_id:
         say("Set the channel first with `umhey channel #channel-name`.")
         return
+    if _changed_since_preview(store.load_state(conn)):
+        _preview = None
+        say("Someone in this preview skipped or left since you generated it. Run `umhey generate` again.")
+        return
+    pairs, pool_pairs, label = _preview["pairs"], _preview["pool_pairs"], _preview["label"]
     try:
         client.chat_postMessage(
             channel=channel_id,
-            text=logic.format_post(_preview["pairs"], _preview["label"]),
+            text=logic.format_post(pairs, label, pool_pairs),
         )
     except Exception as e:
         print(f"🔴 Error posting umheys: {e}")
         say(f"Couldn't post — is UMABot invited to <#{channel_id}>?")
         return
-    pairs, label = _preview["pairs"], _preview["label"]
     _preview = None  # posted: never allow the same preview to post twice
+    total = len(pairs) + len(logic.pool_groups(pool_pairs))
     try:
         # Advance the week counter in the same transaction save_round commits.
         store.set_setting(conn, "week_number", _week_number(conn) + 1)
-        store.save_round(conn, user_id, pairs, label)
+        store.save_round(conn, user_id, pairs, label, pool_pairs)
     except Exception as e:
         print(f"🔴 Umheys posted but not saved to history: {e}")
-        say(f"Posted {len(pairs)} pairs in <#{channel_id}>, but they were not saved to history, "
+        say(f"Posted {total} umheys in <#{channel_id}>, but they were not saved to history, "
             "so next week's pairings may repeat some. Don't post again.")
     else:
-        say(f"Posted {len(pairs)} umhey pairs in <#{channel_id}>. DMing everyone their pairings...")
-    say(_send_pairing_dms(client, pairs, label))
+        say(f"Posted {total} umheys in <#{channel_id}>. DMing everyone their pairings...")
+    say(_send_pairing_dms(client, pairs, label, pool_pairs))
 
 
-def _send_pairing_dms(client, pairs, label):
+def _leave_blocks(text):
+    return [
+        {"type": "section", "text": {"type": "mrkdwn", "text": text}},
+        {"type": "actions", "elements": [
+            {"type": "button", "action_id": "umhey_leave",
+             "text": {"type": "plain_text", "text": "Leave umheys"}},
+        ]},
+    ]
+
+
+def _send_pairing_dms(client, pairs, label, pool_pairs=()):
     failed = []
-    dms = logic.format_dms(pairs, label)
-    for uid, text in dms.items():
+    messages = [(uid, text, None) for uid, text in logic.format_dms(pairs, label).items()]
+    messages += [(uid, text, _leave_blocks(text))
+                 for uid, text in logic.format_pool_dms(pool_pairs, label).items()]
+    for uid, text, blocks in messages:
         try:
             dm_channel = client.conversations_open(users=uid)["channel"]["id"]
-            client.chat_postMessage(channel=dm_channel, text=text)
+            if blocks:
+                client.chat_postMessage(channel=dm_channel, text=text, blocks=blocks)
+            else:
+                client.chat_postMessage(channel=dm_channel, text=text)
         except Exception as e:
             print(f"🔴 Couldn't DM umhey pairing to {uid}: {e}")
             failed.append(uid)
-    sent = len(dms) - len(failed)
+    sent = len(messages) - len(failed)
     if failed:
-        return f"DMed {sent} of {len(dms)} people. Couldn't DM: {_mentions(failed)}"
+        return f"DMed {sent} of {len(messages)} people. Couldn't DM: {_mentions(failed)}"
     return f"DMed all {sent} people their pairings."
