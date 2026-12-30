@@ -255,9 +255,9 @@ def test_format_pool_lines_and_dms():
 
 def test_format_post_pool_only_and_both():
     only = logic.format_post([], "Week 2", pool_pairs=[("A", "B")])
-    assert "Open umheys" in only and "<@A> ↔ <@B>" in only and "→" not in only
+    assert "Returning member umheys" in only and "<@A> ↔ <@B>" in only and "→" not in only
     both = logic.format_post([("N", "O")], "Week 2", pool_pairs=[("A", "B")])
-    assert both.index("<@N> → <@O>") < both.index("Open umheys")
+    assert both.index("<@N> → <@O>") < both.index("Returning member umheys")
 
 
 def test_trio_photo_completes_all_three_pairs():

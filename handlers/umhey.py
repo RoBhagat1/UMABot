@@ -25,12 +25,12 @@ COMMANDS = MUTATING | MEMBER_COMMANDS | {"help", "admin", "admins", "channel", "
                                          "post", "progress", "remind", "done", "undone", "invite", "pool"}
 INVITE_DELAY = 1.3  # seconds between invite DMs, to stay under Slack's rate limit
 
-INVITE_TEXT = (":wave: UMA is starting open umheys: each week you'd get paired with one "
+INVITE_TEXT = (":wave: UMA is starting returning member umheys: each week you'd get paired with one "
                "other member to hang out. Want in?")
 JOINED_TEXT = ("You're in! You'll get your first partner when the next umheys go out. "
                "DM me `skip week` to sit out a week, or `umhey leave` to stop.")
 DECLINED_TEXT = "No problem. If you change your mind, DM me `umhey join`."
-LEFT_TEXT = ("You've left open umheys, starting with the next round. If you're paired this week, "
+LEFT_TEXT = ("You've left returning member umheys, starting with the next round. If you're paired this week, "
              "please still meet up or let your partner know. DM me `umhey join` any time to come back.")
 SKIP_TEXT = "You're skipping next week's umheys. Changed your mind? DM me `unskip`."
 ALREADY_SKIP_TEXT = "You're already skipping next week."
@@ -65,13 +65,13 @@ HELP_TEXT = """*Umhey commands* (DM these to me):
 • `umhey done @a @b`: mark a pair done yourself (`umhey done @a` marks all of their pairs; `umhey undone @a @b` undoes it)
 • `umhey remind`: DM a reminder now to everyone who hasn't posted yet (Wednesday's still goes out)
 _People check in by posting a photo in the umhey channel tagging their partner. Wednesdays at noon, I DM a reminder to anyone who hasn't._
-*Open umheys* (anyone ↔ anyone, one partner a week)
+*Returning member umheys* (anyone ↔ anyone, one partner a week)
 • `umhey invite all`: DM everyone who hasn't answered yet a Join / No thanks invite
 • `umhey invite @a @b`: send the invite to just those people (good for testing)
 • `umhey pool`: see who joined; `umhey pool remove @a` takes someone out
-_Open pairs go out with each `umhey generate` / `umhey post`. Anyone with a new-member umhey that week sits out the pool._
+_Returning member pairs go out with each `umhey generate` / `umhey post`. Anyone with a new-member umhey that week sits out the pool._
 *Anyone*
-• `umhey join` / `umhey leave`: join or leave open umheys
+• `umhey join` / `umhey leave`: join or leave returning member umheys
 • `skip week` (or `skip`, `umhey skip`): sit out the next round; `unskip` undoes it
 *Rohan only*
 • `umhey admin add @person` / `umhey admin remove @person` / `umhey admins`"""
@@ -249,7 +249,7 @@ def _handle_invite(conn, say, client, ids, words):
         say(INVITE_USAGE)
         return
     if len(targets) > 20:
-        say(f"Sending the open umhey invite to {len(targets)} members... this takes about "
+        say(f"Sending the returning member umhey invite to {len(targets)} members... this takes about "
             f"{max(1, round(len(targets) * INVITE_DELAY / 60))} min.")
     _invite_running = True
     try:
@@ -548,10 +548,10 @@ def _handle_one(message, say, client):
                 for u in ids:
                     store.set_pool_status(conn, u, "out")
                 conn.commit()
-                say(f"Took {_mentions(ids)} out of open umheys.")
+                say(f"Took {_mentions(ids)} out of returning member umheys.")
             else:
                 pool = store.pool_members(conn)
-                say(f"Open umheys ({len(pool)}): {_mentions(pool)}")
+                say(f"Returning member umheys ({len(pool)}): {_mentions(pool)}")
 
         elif sub == "generate":
             _handle_generate(conn, say)
@@ -612,7 +612,7 @@ def _status_text(state, week):
         f"Returning ({len(old_lines)}): " + (", ".join(old_lines) or "(none)"),
         "Must-meet next round: " + (", ".join(f"<@{n}> → <@{o}>" for n, o in state["must_meet"]) or "(none)"),
         "Avoid: " + (", ".join(f"<@{n}> → <@{o}>" for n, o in sorted(state["avoid"])) or "(none)"),
-        f"Open pool ({len(state.get('pool', []))}): " + _mentions(state.get("pool", [])),
+        f"Returning member umheys ({len(state.get('pool', []))}): " + _mentions(state.get("pool", [])),
         "Skipping next round: " + _mentions(sorted(state.get("skips", set()))),
     ])
 
@@ -647,7 +647,7 @@ def _handle_generate(conn, say):
         return
     if not result.pairs and not pool_pairs:
         say("Nothing to pair yet. Add new and returning members (`umhey new ...`, `umhey old ...`) "
-            "or invite people to open umheys (`umhey invite`).")
+            "or invite people to returning member umheys (`umhey invite all`).")
         return
     label = f"Week {_week_number(conn)}"
     people = {u for p in result.pairs + pool_pairs for u in p}

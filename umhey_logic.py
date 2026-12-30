@@ -107,7 +107,7 @@ def format_post(pairs: List[Pair], label: str, pool_pairs: List[Pair] = ()) -> s
     lines = [f":wave: *Umheys for {label}*"]
     lines += _pair_lines(pairs)
     if pool_pairs:
-        lines.append("*Open umheys*")
+        lines.append("*Returning member umheys*")
         lines += format_pool_lines(pool_pairs)
     lines.append("Reach out and find a time to hang out this week!")
     return "\n".join(lines)
@@ -141,10 +141,10 @@ def format_preview(result: PairingResult, label: str,
     lines += _pair_lines(result.pairs) or ["(no new-member pairs)"]
     if pool_pairs is not None:
         if pool_pairs:
-            lines.append(f"\n*Open umheys* ({len(pool_groups(pool_pairs))} groups)")
+            lines.append(f"\n*Returning member umheys* ({len(pool_groups(pool_pairs))} groups)")
             lines += format_pool_lines(pool_pairs)
         else:
-            lines.append("\nOpen umheys: not enough people this week.")
+            lines.append("\nReturning member umheys: not enough people this week.")
     if result.shortfalls:
         lines.append("\n:warning: Not enough eligible returning members for "
                      "(add returning members or raise `umhey max`):")
@@ -293,7 +293,7 @@ def format_pool_dms(pairs: List[Pair], label: str) -> Dict[str, str]:
     for g in pool_groups(pairs):
         for u in g:
             others = ", ".join(f"<@{o}>" for o in g if o != u)
-            dms[u] = (f":wave: Your open umhey for {label}: {others}. "
+            dms[u] = (f":wave: Your returning member umhey for {label}: {others}. "
                       "Reach out and find a time to hang out this week! When you meet, post a "
                       "photo in the umhey channel tagging them. DM me `skip week` to sit out next week.")
     return dms

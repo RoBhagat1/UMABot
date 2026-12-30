@@ -361,7 +361,7 @@ def test_join_button_sets_status_and_updates_message(h, monkeypatch):
 
 def _pool_people(said_text):
     import re as _re
-    return set(_re.findall(r"<@(\w+)>", said_text.split("Open umheys", 1)[1])) if "Open umheys" in said_text else set()
+    return set(_re.findall(r"<@(\w+)>", said_text.split("Returning member umheys", 1)[1])) if "Returning member umheys" in said_text else set()
 
 
 def test_generate_keeps_new_member_umheys_out_of_pool(h):
@@ -370,7 +370,7 @@ def test_generate_keeps_new_member_umheys_out_of_pool(h):
     for _ in range(10):
         said = []
         dm(h, "umhey generate", said, Client())
-        pool_part = said[-1].split("Open umheys", 1)[1]
+        pool_part = said[-1].split("Returning member umheys", 1)[1]
         # A→X or A→Y; whoever got A sits out the pool
         paired_old = h._preview["pairs"][0][1]
         assert paired_old not in {u for p in h._preview["pool_pairs"] for u in p}
@@ -420,7 +420,7 @@ def test_post_sends_both_kinds(h, monkeypatch):
     dm(h, "umhey generate", said, client)
     dm(h, "umhey post", said, client)
     channel = [p for p in client.posts if p["channel"] == "C1"]
-    assert len(channel) == 1 and "Open umheys" in channel[0]["text"] and "<@P> ↔ <@Q>" in channel[0]["text"]
+    assert len(channel) == 1 and "Returning member umheys" in channel[0]["text"] and "<@P> ↔ <@Q>" in channel[0]["text"]
     assert saved[0][4] == [("P", "Q")]
     pool_dms = [p for p in client.posts if p["channel"] in ("DP", "DQ")]
     assert len(pool_dms) == 2
@@ -435,7 +435,7 @@ def test_generate_with_only_pool(h, monkeypatch):
     state["pool"] = ["P", "Q"]
     said = []
     dm(h, "umhey generate", said, Client())
-    assert h._preview["pool_pairs"] == [("P", "Q")] and "Open umheys" in said[-1]
+    assert h._preview["pool_pairs"] == [("P", "Q")] and "Returning member umheys" in said[-1]
 
 
 def test_generate_with_nothing(h):
