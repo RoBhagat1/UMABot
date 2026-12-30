@@ -179,3 +179,102 @@ def format_progress(pairs: List[Pair], done: Set[Pair], label: str) -> str:
     lines = [f"*Umhey progress for {label}*: {finished}/{len(pairs)} done"]
     lines += [f"• <@{n}> → " + ", ".join(items) for n, items in grouped.items()]
     return "\n".join(lines)
+
+
+# --- Open pool: anyone <-> anyone, one partner a week ---
+
+POOL_ATTEMPTS = 60
+
+
+def _key(a: str, b: str) -> Pair:
+    return (a, b) if a < b else (b, a)
+
+
+def make_pool_pairings(pool: List[str], history: Dict[Pair, int], avoid: Set[Pair],
+                       busy: Set[str], rng: random.Random) -> List[Pair]:
+    """Pair everyone eligible in the pool once (an odd one out makes a trio).
+
+    Eligible = pool minus busy. Pairs come back as (smaller id, larger id); a
+    trio comes back as its three pairs. History and avoid count in both
+    orientations. Tries several random orders and keeps the one that leaves
+    the fewest people out, then has the fewest repeat meetings.
+    """
+    people = sorted(set(pool) - set(busy))
+    if len(people) < 2:
+        return []
+    met: Dict[Pair, int] = {}
+    for (a, b), c in history.items():
+        met[_key(a, b)] = met.get(_key(a, b), 0) + c
+    blocked = {_key(a, b) for a, b in avoid}
+
+    def ok(a, b):
+        return _key(a, b) not in blocked
+
+    def seen(a, b):
+        return met.get(_key(a, b), 0)
+
+    best = None
+    for _ in range(POOL_ATTEMPTS):
+        order = people[:]
+        rng.shuffle(order)
+        groups: List[List[str]] = []
+        leftover: List[str] = []
+        while len(order) >= 2:
+            a = order.pop(0)
+            options = [b for b in order if ok(a, b)]
+            if not options:
+                leftover.append(a)
+                continue
+            b = min(options, key=lambda x: (seen(a, x), rng.random()))
+            order.remove(b)
+            groups.append([a, b])
+        leftover += order
+        alone = 0
+        for p in leftover:
+            fits = [g for g in groups if len(g) == 2 and all(ok(p, m) for m in g)]
+            if not fits:
+                alone += 1
+                continue
+            g = min(fits, key=lambda g: (sum(seen(p, m) for m in g), rng.random()))
+            g.append(p)
+        repeats = sum(seen(g[i], g[j]) for g in groups
+                      for i in range(len(g)) for j in range(i + 1, len(g)))
+        score = (alone, repeats)
+        if best is None or score < best[0]:
+            best = (score, groups)
+    pairs: List[Pair] = []
+    for g in best[1]:
+        g = sorted(g)
+        pairs += [(g[i], g[j]) for i in range(len(g)) for j in range(i + 1, len(g))]
+    return pairs
+
+
+def pool_groups(pairs: List[Pair]) -> List[List[str]]:
+    """Recover the groups (2 or 3 people) from pool pairs, in order of first appearance."""
+    groups: List[List[str]] = []
+    where: Dict[str, int] = {}
+    for a, b in pairs:
+        i = where.get(a, where.get(b))
+        if i is None:
+            groups.append([])
+            i = len(groups) - 1
+        for u in (a, b):
+            if u not in where:
+                where[u] = i
+                groups[i].append(u)
+    return [sorted(g) for g in groups]
+
+
+def format_pool_lines(pairs: List[Pair]) -> List[str]:
+    return ["• " + " ↔ ".join(f"<@{u}>" for u in g) for g in pool_groups(pairs)]
+
+
+def format_pool_dms(pairs: List[Pair], label: str) -> Dict[str, str]:
+    dms = {}
+    for g in pool_groups(pairs):
+        for u in g:
+            others = ", ".join(f"<@{o}>" for o in g if o != u)
+            dms[u] = (f":wave: Your open umhey for {label}: {others}. "
+                      "Reach out and find a time to hang out this week! "
+                      "DM me `skip week` to sit out next week.")
+    return dms

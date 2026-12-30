@@ -188,3 +188,66 @@ def test_format_reminder_and_progress():
     assert "1/3" in p and "Week 2" in p
     assert "• <@A> → ✅ <@X>, ❌ <@Y>" in p
     assert "• <@B> → ❌ <@X>" in p
+
+
+# --- Open pool ---
+import umhey_logic as logic
+
+
+def test_pool_pairs_everyone_once():
+    pairs = logic.make_pool_pairings(["A", "B", "C", "D"], {}, set(), set(), random.Random(1))
+    people = [u for p in pairs for u in p]
+    assert sorted(people) == ["A", "B", "C", "D"] and len(pairs) == 2
+
+
+def test_pool_odd_makes_one_trio():
+    for seed in range(20):
+        pairs = logic.make_pool_pairings(["A", "B", "C", "D", "E"], {}, set(), set(), random.Random(seed))
+        groups = logic.pool_groups(pairs)
+        assert sorted(len(g) for g in groups) == [2, 3]
+        assert sorted(u for g in groups for u in g) == ["A", "B", "C", "D", "E"]
+
+
+def test_pool_small_sizes():
+    assert logic.make_pool_pairings([], {}, set(), set(), random.Random(1)) == []
+    assert logic.make_pool_pairings(["A"], {}, set(), set(), random.Random(1)) == []
+    trio = logic.make_pool_pairings(["A", "B", "C"], {}, set(), set(), random.Random(1))
+    assert logic.pool_groups(trio) == [["A", "B", "C"]]
+    assert sorted(trio) == [("A", "B"), ("A", "C"), ("B", "C")]
+
+
+def test_pool_skips_busy_people():
+    pairs = logic.make_pool_pairings(["A", "B", "C"], {}, set(), {"C"}, random.Random(1))
+    assert pairs == [("A", "B")]
+
+
+def test_pool_prefers_unmet_either_orientation():
+    # A met B (stored as B,A) and C; B met C. Only pairing that's all-new: A-D, B-C? B met C.
+    hist = {("B", "A"): 1, ("A", "C"): 1}
+    for seed in range(20):
+        pairs = logic.make_pool_pairings(["A", "B", "C", "D"], hist, set(), set(), random.Random(seed))
+        assert ("A", "D") in pairs
+
+
+def test_pool_respects_avoid_either_orientation():
+    for seed in range(20):
+        pairs = logic.make_pool_pairings(["A", "B", "C", "D"], {}, {("B", "A")}, set(), random.Random(seed))
+        assert ("A", "B") not in pairs
+
+
+def test_pool_trio_respects_avoid():
+    # Odd pool where the leftover avoids one pair's members.
+    for seed in range(30):
+        pairs = logic.make_pool_pairings(["A", "B", "C", "D", "E"], {},
+                                         {("E", "A"), ("E", "B")}, set(), random.Random(seed))
+        for g in logic.pool_groups(pairs):
+            if "E" in g:
+                assert "A" not in g and "B" not in g
+
+
+def test_format_pool_lines_and_dms():
+    pairs = [("A", "B"), ("C", "D"), ("C", "E"), ("D", "E")]
+    assert logic.format_pool_lines(pairs) == ["• <@A> ↔ <@B>", "• <@C> ↔ <@D> ↔ <@E>"]
+    dms = logic.format_pool_dms(pairs, "Week 3")
+    assert set(dms) == {"A", "B", "C", "D", "E"}
+    assert "<@D>" in dms["C"] and "<@E>" in dms["C"] and "<@B>" in dms["A"]
