@@ -79,8 +79,26 @@ else UMABot sends (like an umhey invite) and trains people to mute it.
 - `umhey join` / `umhey leave`. Every weekly pairing DM includes a **Leave
   umheys** button.
 
+### Keeping umheys to a minimum (Rohan, 12/30)
+- Nobody does more umheys than needed. Anyone who already has a new-member
+  umhey that week sits out the pool that week. Only pool members with zero
+  new-member umheys get a pool partner.
+- The existing `umhey max` limits still apply to new-member rounds as before.
+
+### Skipping a week (Rohan, 12/30)
+- Anyone can DM UMABot `skip week` (or `umhey skip`). They are left out of the
+  next round entirely: no pool partner, and no new-member umheys if they're on
+  those lists. The bot confirms: "You're skipping next week's umheys."
+- `unskip` undoes it before the round is posted.
+- A skip covers one round. The next round includes them again.
+- If someone skips after `generate` but before `post`, `post` stops and asks
+  the coordinator to run `generate` again. It doesn't post a pair with someone
+  who skipped.
+- `umhey status` lists who is skipping.
+
 ### Pairing (each `generate`)
-- Everyone in the pool is paired once.
+- Everyone eligible in the pool (joined, not skipping, no new-member umhey
+  this week) is paired once.
 - Pairs that have never met come first. Meetings count from all umhey
   history, new-member rounds included.
 - Never pair two people who are already paired in this week's new-member
@@ -99,6 +117,7 @@ else UMABot sends (like an umhey invite) and trains people to mute it.
 ## Data
 
 - New table `umhey_pool(user_id PK, status 'in'|'out'|'declined', updated_at)`.
+- New table `umhey_skips(user_id PK, created_at)`, cleared for each person when a round is posted.
 - `umhey_pairings` gets `kind TEXT DEFAULT 'new'` and a nullable `third_id`
   for a group of three. Existing rows stay as new-member pairs.
 
