@@ -319,11 +319,19 @@ jobs_app.message(ASK_PATTERN)(handle_internship_ask_message)
 jobs_app.message(matchers=[is_internship_reply])(handle_internship_reply)
 jobs_app.message(ANNOUNCE_PATTERN)(handle_internship_announce_message)
 jobs_app.message(UNSUBSCRIBE_PATTERN)(handle_internship_unsubscribe)
+MOVED_PATTERN = re.compile(r"^\s*internship\b(?!s)", re.IGNORECASE)
+
+
 def handle_moved_to_jobs(message, say):
+    if message.get("channel_type") != "im":
+        return
     say("Internship commands moved to the *UMA Jobs* app. DM them to UMA Jobs instead.")
 
 
 if transition_active():
     app.message(matchers=[is_internship_reply])(handle_internship_reply)
     app.message(UNSUBSCRIBE_PATTERN)(handle_internship_unsubscribe)
-    app.message(re.compile(r"^internship (ask|announce)", re.IGNORECASE))(handle_moved_to_jobs)
+if JOBS_SEPARATE:
+    # Any other `internship ...` DM to UMABot (and, after the transition,
+    # `internship unsubscribe` too) gets pointed to UMA Jobs instead of silence.
+    app.message(MOVED_PATTERN)(handle_moved_to_jobs)

@@ -136,7 +136,7 @@ def format_dms(pairs: List[Pair], label: str) -> Dict[str, str]:
 
 
 def format_preview(result: PairingResult, label: str,
-                   pool_pairs: Optional[List[Pair]] = None) -> str:
+                   pool_pairs: Optional[List[Pair]] = None, postable: bool = True) -> str:
     lines = [f"*Preview: umheys for {label}* ({len(result.pairs)} pairs)"]
     lines += _pair_lines(result.pairs) or ["(no new-member pairs)"]
     if pool_pairs is not None:
@@ -152,7 +152,10 @@ def format_preview(result: PairingResult, label: str,
     if result.skipped_meets:
         lines.append("\n:warning: Skipped must-meets (avoided, not on the lists, or count already full):")
         lines += [f"• <@{n}> → <@{o}>" for n, o in result.skipped_meets]
-    lines.append("\nSend `umhey post` to post these, or `umhey generate` to reshuffle.")
+    if postable:
+        lines.append("\nSend `umhey post` to post these, or `umhey generate` to reshuffle.")
+    else:
+        lines.append("\nNothing to post this week. Fix the warnings above, then run `umhey generate` again.")
     return "\n".join(lines)
 
 
@@ -291,6 +294,6 @@ def format_pool_dms(pairs: List[Pair], label: str) -> Dict[str, str]:
         for u in g:
             others = ", ".join(f"<@{o}>" for o in g if o != u)
             dms[u] = (f":wave: Your open umhey for {label}: {others}. "
-                      "Reach out and find a time to hang out this week! "
-                      "DM me `skip week` to sit out next week.")
+                      "Reach out and find a time to hang out this week! When you meet, post a "
+                      "photo in the umhey channel tagging them. DM me `skip week` to sit out next week.")
     return dms

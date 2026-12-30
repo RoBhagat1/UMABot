@@ -302,7 +302,7 @@ def test_manual_done_and_undone(h, monkeypatch):
 def test_invite_dms_only_unanswered_members(h, monkeypatch):
     monkeypatch.setattr(h.store, "pool_answered", lambda c: {"A"})
     said, client = [], Client()
-    dm(h, "umhey invite", said, client)
+    dm(h, "umhey invite all", said, client)
     assert [p["channel"] for p in client.posts] == ["DM"], said
     ids = [e["action_id"] for b in client.posts[0]["blocks"] if b["type"] == "actions" for e in b["elements"]]
     assert ids == ["umhey_join", "umhey_decline"]
@@ -311,7 +311,7 @@ def test_invite_dms_only_unanswered_members(h, monkeypatch):
 
 def test_invite_needs_coordinator(h):
     said, client = [], Client()
-    h.handle_umhey({"channel_type": "im", "user": "Z", "text": "umhey invite"}, said.append, client)
+    h.handle_umhey({"channel_type": "im", "user": "Z", "text": "umhey invite all"}, said.append, client)
     assert client.posts == [] and said == ["Only umhey coordinators can do that."]
 
 
@@ -515,3 +515,70 @@ def test_invite_specific_people_only(h, monkeypatch):
     # Named people get it even if they already answered (handy for testing).
     assert [p["channel"] for p in client.posts] == ["DA", "DQ"]
     assert "Sent the invite to 2 members" in said[-1]
+
+
+# --- Bug hunt 3/4 ---
+
+def test_invite_without_resolved_mention_sends_nothing(h):
+    for text in ("umhey invite @rohan", "umhey invite rohan", "umhey invite"):
+        said, client = [], Client()
+        dm(h, text, said, client)
+        assert client.posts == [], text
+        assert "umhey invite all" in said[-1], text
+
+
+def test_invite_all_sends_to_unanswered(h, monkeypatch):
+    monkeypatch.setattr(h.store, "pool_answered", lambda c: {"A"})
+    said, client = [], Client()
+    dm(h, "umhey invite all", said, client)
+    assert [p["channel"] for p in client.posts] == ["DM"]
+
+
+def test_list_member_leaving_pool_after_generate_blocks_post(h, monkeypatch):
+    monkeypatch.setattr(h.store, "save_round", lambda *a: 1)
+    state = h.store.load_state(None)
+    state["pool"] = ["P", "Q", "X", "Y"]
+    said, client = [], Client()
+    dm(h, "umhey generate", said, client)
+    free_old = ({"X", "Y"} - {h._preview["pairs"][0][1]}).pop()
+    assert free_old in {u for p in h._preview["pool_pairs"] for u in p}
+    state["pool"] = [u for u in state["pool"] if u != free_old]
+    dm(h, "umhey post", said, client)
+    assert client.posts == [] and "generate" in said[-1]
+
+
+def test_list_member_joining_pool_after_generate_blocks_post(h, monkeypatch):
+    monkeypatch.setattr(h.store, "save_round", lambda *a: 1)
+    state = h.store.load_state(None)
+    state["pool"] = ["P", "Q"]
+    said, client = [], Client()
+    dm(h, "umhey generate", said, client)
+    free_old = ({"X", "Y"} - {h._preview["pairs"][0][1]}).pop()
+    state["pool"] = ["P", "Q", free_old]
+    dm(h, "umhey post", said, client)
+    assert client.posts == [] and "joined" in said[-1]
+
+
+def test_shortfall_only_preview_does_not_offer_post(h):
+    state = h.store.load_state(None)
+    state["skips"] = {"X", "Y"}
+    said = []
+    dm(h, "umhey generate", said, Client())
+    assert "umhey post" not in said[-1]
+
+
+@pytest.mark.parametrize("text", ["skip this week", "skip next week", "skip week please",
+                                  "skipweek", "Skip wk", "unskip please"])
+def test_loose_skip_phrasings(h, monkeypatch, text):
+    calls = []
+    monkeypatch.setattr(h.store, "add_skip", lambda c, u: calls.append("skip") or True)
+    monkeypatch.setattr(h.store, "remove_skip", lambda c, u: calls.append("unskip") or True)
+    assert h.SKIP_PATTERN.match(text), text
+    h.handle_skip({"channel_type": "im", "user": "Z", "text": text}, [].append)
+    assert calls == ["unskip" if text.startswith("unskip") else "skip"]
+
+
+def test_skip_pattern_not_too_greedy(h):
+    for text in ("skipping practice today lol, anyone want to grab food after the meeting?",
+                 "skiing this weekend"):
+        assert not h.SKIP_PATTERN.match(text)

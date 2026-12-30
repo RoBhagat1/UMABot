@@ -208,14 +208,17 @@ def internship_digest_job():
     if moved_notice and sent_any:
         # Mark the one-time "moved to UMA Jobs" line as sent only once a digest
         # actually went out, so a failed first run shows it next time.
+        conn = None
         try:
             conn = psycopg2.connect(os.environ.get("DATABASE_URL"))
             with conn.cursor() as cur:
                 cur.execute("INSERT INTO umhey_settings (key, value) VALUES ('jobs_moved_notice_sent', '1') "
                             "ON CONFLICT (key) DO NOTHING")
             conn.commit()
-            conn.close()
         except Exception as error:
             print(f"🔴 Couldn't save jobs_moved_notice_sent: {error}")
+        finally:
+            if conn is not None:
+                conn.close()
 
     print("--- Internship Digest Job Finished ---")

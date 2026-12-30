@@ -77,6 +77,18 @@ def test_internship_listeners_move_to_jobs_app_with_transition(monkeypatch):
                                            "handle_moved_to_jobs"}
 
 
+def test_moved_reply_only_in_dms(monkeypatch):
+    bot = load_bot(monkeypatch, {"SLACK_BOT_TOKEN": "main", "JOBS_SLACK_BOT_TOKEN": "jobs",
+                                 "JOBS_SLACK_APP_TOKEN": "xapp"})
+    import handlers.internships as hi
+    said = []
+    hi.handle_moved_to_jobs({"channel_type": "channel", "text": "internship announcement: apply!"}, said.append)
+    assert said == []
+    hi.handle_moved_to_jobs({"channel_type": "im", "text": "internship ask"}, said.append)
+    assert "UMA Jobs" in said[0]
+    assert not hi.MOVED_PATTERN.match("internships are cool")
+
+
 def test_internship_listeners_stay_on_umabot_without_tokens(monkeypatch):
     bot = load_bot(monkeypatch, {"SLACK_BOT_TOKEN": "main"})
     import handlers.internships  # noqa: F401

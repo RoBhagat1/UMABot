@@ -23,5 +23,8 @@ Until both tokens below are set, digests keep coming from UMABot.
    Until Feb 1, 2027, UMABot still answers `internship unsubscribe` and yes/no
    replies in the old DM threads.
 
+After this, DM `internship ask` and `internship announce` to **UMA Jobs**, not
+UMABot. (If you DM them to UMABot, it replies telling you to use UMA Jobs.)
+
 To undo: `fly secrets unset -a umabot-uma-berkeley JOBS_SLACK_BOT_TOKEN JOBS_SLACK_APP_TOKEN`
 and digests go back to UMABot.

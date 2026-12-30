@@ -30,12 +30,14 @@ INVITE_TEXT = (":wave: UMA is starting open umheys: each week you'd get paired w
 JOINED_TEXT = ("You're in! You'll get your first partner when the next umheys go out. "
                "DM me `skip week` to sit out a week, or `umhey leave` to stop.")
 DECLINED_TEXT = "No problem. If you change your mind, DM me `umhey join`."
-LEFT_TEXT = "You've left open umheys. DM me `umhey join` any time to come back."
+LEFT_TEXT = ("You've left open umheys, starting with the next round. If you're paired this week, "
+             "please still meet up or let your partner know. DM me `umhey join` any time to come back.")
 SKIP_TEXT = "You're skipping next week's umheys. Changed your mind? DM me `unskip`."
 ALREADY_SKIP_TEXT = "You're already skipping next week."
 UNSKIP_TEXT = "You're back in for next week's umheys."
 NOT_SKIPPING_TEXT = "You weren't skipping."
-SKIP_PATTERN = re.compile(r"^\s*(un)?skip(\s+week)?\s*[.!]?\s*$", re.IGNORECASE)
+SKIP_PATTERN = re.compile(
+    r"^\s*(un)?skip(\s*(this|next)?\s*w(ee)?k)?(\s+please|\s+pls)?\s*[.!]*\s*$", re.IGNORECASE)
 REMIND_AFTER = timedelta(days=2)
 
 # Last generated preview, waiting for `umhey post`. Lost on restart (the bot
@@ -64,13 +66,13 @@ HELP_TEXT = """*Umhey commands* (DM these to me):
 • `umhey remind`: DM a reminder now to everyone who hasn't posted yet (Wednesday's still goes out)
 _People check in by posting a photo in the umhey channel tagging their partner. Wednesdays at noon, I DM a reminder to anyone who hasn't._
 *Open umheys* (anyone ↔ anyone, one partner a week)
-• `umhey invite`: DM everyone who hasn't answered yet a Join / No thanks invite
+• `umhey invite all`: DM everyone who hasn't answered yet a Join / No thanks invite
 • `umhey invite @a @b`: send the invite to just those people (good for testing)
 • `umhey pool`: see who joined; `umhey pool remove @a` takes someone out
 _Open pairs go out with each `umhey generate` / `umhey post`. Anyone with a new-member umhey that week sits out the pool._
 *Anyone*
 • `umhey join` / `umhey leave`: join or leave open umheys
-• `skip week` (or `umhey skip`): sit out the next round; `unskip` undoes it
+• `skip week` (or `skip`, `umhey skip`): sit out the next round; `unskip` undoes it
 *Rohan only*
 • `umhey admin add @person` / `umhey admin remove @person` / `umhey admins`"""
 
@@ -219,19 +221,44 @@ def _invite_blocks():
     ]
 
 
-def _handle_invite(conn, say, client, ids=()):
+INVITE_USAGE = ("Use `umhey invite @person` (pick them from the @ list so it turns blue) to invite "
+                "specific people, or `umhey invite all` to invite everyone who hasn't answered yet.")
+_invite_running = False
+
+
+def _handle_invite(conn, say, client, ids, words):
+    global _invite_running
     if ids:
         # `umhey invite @a @b`: just these people, even if they already answered.
         targets = [u for u in dict.fromkeys(ids) if u != BOT_USER_ID]
-    else:
+        if not targets:
+            say("No one to invite.")
+            return
+    elif len(words) == 3 and words[2].lower() == "all":
+        if _invite_running:
+            say("An invite is already going out. Wait for it to finish.")
+            return
         answered = store.pool_answered(conn)
         targets = [u for u in all_workspace_user_ids(client)
                    if u not in answered and u != BOT_USER_ID]
-    if not targets:
-        say("Everyone has already answered the invite.")
+        if not targets:
+            say("Everyone has already answered the invite.")
+            return
+    else:
+        # Never fall through to inviting everyone because a mention didn't resolve.
+        say(INVITE_USAGE)
         return
-    say(f"Sending the open umhey invite to {len(targets)} member(s)... this takes about "
-        f"{max(1, round(len(targets) * INVITE_DELAY / 60))} min.")
+    if len(targets) > 20:
+        say(f"Sending the open umhey invite to {len(targets)} members... this takes about "
+            f"{max(1, round(len(targets) * INVITE_DELAY / 60))} min.")
+    _invite_running = True
+    try:
+        _send_invites(say, client, targets)
+    finally:
+        _invite_running = False
+
+
+def _send_invites(say, client, targets):
     failed = []
     for i, uid in enumerate(targets):
         if i:
@@ -511,7 +538,7 @@ def _handle_one(message, say, client):
             say(_send_reminders(conn, client, rnd) if rnd else "No umheys posted yet.")
 
         elif sub == "invite":
-            _handle_invite(conn, say, client, ids)
+            _handle_invite(conn, say, client, ids, words)
 
         elif sub == "pool":
             if arg == "remove":
@@ -615,7 +642,8 @@ def _handle_generate(conn, say):
     pool_pairs = logic.make_pool_pairings(pool, state["history"], state["avoid"], busy, rng)
     if not result.pairs and not pool_pairs and (result.shortfalls or result.skipped_meets):
         # Nothing can be posted, but show why (e.g. every returning member is skipping).
-        say(logic.format_preview(result, f"Week {_week_number(conn)}", [] if pool else None))
+        say(logic.format_preview(result, f"Week {_week_number(conn)}", [] if pool else None,
+                                 postable=False))
         return
     if not result.pairs and not pool_pairs:
         say("Nothing to pair yet. Add new and returning members (`umhey new ...`, `umhey old ...`) "
@@ -640,14 +668,15 @@ def _eligible(state, new_pairs):
 
 def _changed_since_preview(state):
     """True if someone in the preview skipped or left, or someone newly
-    became available (unskipped or joined). Changes that don't touch this
-    round, like an unpaired returning member skipping, don't count."""
-    before = _preview["eligible"][0] | _preview["eligible"][1]
+    became available (unskipped or joined). Lists and pool are compared
+    separately, since a returning member can be on both. Changes that don't
+    touch this round, like an unpaired returning member skipping, don't count."""
+    before_lists, before_pool = _preview["eligible"]
     now_lists, now_pool = _eligible(state, _preview["pairs"])
-    now = now_lists | now_pool
-    dropped = _preview["people"] - now
-    added = now - before
-    return bool(dropped or added)
+    new_people = {u for p in _preview["pairs"] for u in p}
+    pool_people = {u for p in _preview["pool_pairs"] for u in p}
+    return bool((new_people - now_lists) or (pool_people - now_pool)
+                or (now_lists - before_lists) or (now_pool - before_pool))
 
 
 def _handle_post(conn, say, client, user_id):
@@ -662,7 +691,7 @@ def _handle_post(conn, say, client, user_id):
     current = store.load_state(conn)
     if _changed_since_preview(current):
         _preview = None
-        say("Someone in this preview skipped or left since you generated it. Run `umhey generate` again.")
+        say("Someone joined, skipped or left since you generated this preview. Run `umhey generate` again.")
         return
     pairs, pool_pairs, label = _preview["pairs"], _preview["pool_pairs"], _preview["label"]
     try:
