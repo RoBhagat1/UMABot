@@ -209,9 +209,17 @@ def test_valid_submit_saves_dms_and_refreshes_home(h):
     assert client.posts[0]["channel"] == "DU1"
     text = client.posts[0]["text"]
     assert text.startswith("You're set! Internships in marketing")
-    assert text.endswith(" In the last 24 hours that would have been 1 jobs.")
+    assert text.endswith(" In the last 24 hours that would have been 1 job.")
     assert client.published[0]["user_id"] == "U1"
     assert client.published[0]["view"]["type"] == "home"
+
+
+@pytest.mark.parametrize("copies, phrase", [(0, "0 jobs"), (2, "2 jobs")])
+def test_count_is_plural_unless_one(h, copies, phrase):
+    h.db["listings"] = [LISTING] * copies if copies else [{**LISTING, "levels": ["newgrad"]}]
+    client = Client()
+    submit(h, state(), client)
+    assert client.posts[0]["text"].endswith(f" would have been {phrase}.")
 
 
 def test_count_left_out_without_listings(h):

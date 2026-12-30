@@ -189,7 +189,8 @@ def handle_prefs_submit(ack, body, view, client):
             conn.close()
         if listings:
             count = len(matching_listings(listings, prefs))
-            text += f" In the last 24 hours that would have been {count} jobs."
+            noun = "job" if count == 1 else "jobs"
+            text += f" In the last 24 hours that would have been {count} {noun}."
     except Exception as error:
         print(f"🔴 Error counting matching jobs for {uid}: {error}")
 

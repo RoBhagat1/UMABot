@@ -8,7 +8,8 @@ from bot import app, jobs_app, JOBS_SEPARATE
 from config import daily_bonus_users, BIRTHDAY_CHANNEL_ID
 from utils import get_user_name
 from job_boards import fetch_new_internships, CATEGORIES
-from jobs_v2 import format_listing
+import jobs_store as store
+from jobs_v2 import format_digest, format_listing, matching_listings
 
 
 def daily_bonus_job():
@@ -118,6 +119,11 @@ def _join_labels(labels):
     return ", ".join(labels[:-1]) + f", and {labels[-1]}"
 
 
+def _send_job_dm(user_id, text):
+    dm = jobs_app.client.conversations_open(users=user_id)
+    jobs_app.client.chat_postMessage(channel=dm['channel']['id'], text=text)
+
+
 def internship_digest_job():
     print("--- Running Internship Digest Job ---")
     try:
@@ -127,19 +133,56 @@ def internship_digest_job():
         return
 
     conn = None
-    cur = None
-    new_listings = []
+    try:
+        conn = psycopg2.connect(os.environ.get("DATABASE_URL"))
+        try:
+            store.replace_listings(conn, listings)
+        except Exception as error:
+            # Only the "last 24 hours" count and preview need these; still send.
+            print(f"🔴 Error saving the latest job listings: {error}")
+            conn.rollback()
+
+        launched = store.is_launched(conn)
+        if launched:
+            prefs_by_user = store.active_prefs(conn)
+        else:
+            new_listings, subscriptions_by_user, moved_notice = _load_legacy_digest(conn, listings)
+    except Exception as error:
+        print(f"🔴 Error in internship_digest_job (database phase): {error}")
+        return
+    finally:
+        if conn is not None:
+            conn.close()
+
+    if launched:
+        _send_v2_digests(listings, prefs_by_user)
+    else:
+        _send_legacy_digests(new_listings, subscriptions_by_user, moved_notice)
+    print("--- Internship Digest Job Finished ---")
+
+
+def _send_v2_digests(listings, prefs_by_user):
+    """DMs each member their own matches. Nothing on days without any."""
+    for user_id, prefs in prefs_by_user.items():
+        try:
+            matches = matching_listings(listings, prefs)
+            if matches:
+                _send_job_dm(user_id, format_digest(matches))
+                print(f"--- Job alerts sent to {user_id} ---")
+        except Exception as error:
+            print(f"🔴 Error sending job alerts to {user_id}: {error}")
+
+
+def _load_legacy_digest(conn, listings):
+    """Records this run's category jobs as sent; returns what the old digest needs."""
     subscriptions_by_user = {}
     moved_notice = ""
-    sent_any = False
+    cur = conn.cursor()
     try:
-        db_url = os.environ.get("DATABASE_URL")
-        conn = psycopg2.connect(db_url)
-        cur = conn.cursor()
-
         cur.execute("SELECT listing_id FROM sent_internship_listings")
         already_sent = {row[0] for row in cur.fetchall()}
-        new_listings = [listing for listing in listings if listing["id"] not in already_sent]
+        new_listings = [listing for listing in listings
+                        if listing["categories"] and listing["id"] not in already_sent]
 
         for listing in new_listings:
             cur.execute(
@@ -158,20 +201,17 @@ def internship_digest_job():
             cur.execute("SELECT 1 FROM umhey_settings WHERE key = 'jobs_moved_notice_sent'")
             if cur.fetchone() is None:
                 moved_notice = MOVED_NOTICE
-
-    except (Exception, psycopg2.DatabaseError) as error:
-        print(f"🔴 Error in internship_digest_job (database phase): {error}")
-        return
     finally:
-        if cur is not None:
-            cur.close()
-        if conn is not None:
-            conn.close()
+        cur.close()
+    return new_listings, subscriptions_by_user, moved_notice
 
+
+def _send_legacy_digests(new_listings, subscriptions_by_user, moved_notice):
     if not subscriptions_by_user:
         print("--- No subscribers to notify. ---")
         return
 
+    sent_any = False
     for user_id, subscribed_categories in subscriptions_by_user.items():
         matches = [
             listing for listing in new_listings
@@ -195,9 +235,7 @@ def internship_digest_job():
         digest_text = moved_notice + digest_text + UNSUBSCRIBE_FOOTER
 
         try:
-            dm = jobs_app.client.conversations_open(users=user_id)
-            dm_channel_id = dm['channel']['id']
-            jobs_app.client.chat_postMessage(channel=dm_channel_id, text=digest_text)
+            _send_job_dm(user_id, digest_text)
             print(f"--- Internship digest sent to {user_id} ---")
             sent_any = True
         except Exception as api_error:
@@ -218,5 +256,3 @@ def internship_digest_job():
         finally:
             if conn is not None:
                 conn.close()
-
-    print("--- Internship Digest Job Finished ---")

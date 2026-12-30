@@ -1,8 +1,12 @@
 import sys
 import types
 
+import pytest
 
-def test_legacy_digest_escapes_job_text_and_skips_uncategorized(monkeypatch):
+
+@pytest.fixture
+def legacy(monkeypatch):
+    """(jobs module, posted texts) for an unlaunched run against stubbed services."""
     posts = []
 
     class Client:
@@ -19,8 +23,14 @@ def test_legacy_digest_escapes_job_text_and_skips_uncategorized(monkeypatch):
         def execute(self, sql, args=None):
             self.rows = [("U1", "marketing_intern")] if "internship_subscriptions" in sql else []
 
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
         def fetchall(self):
             return self.rows
+
+        def fetchone(self):
+            return None  # not launched, no moved notice
 
         def close(self):
             pass
@@ -32,7 +42,7 @@ def test_legacy_digest_escapes_job_text_and_skips_uncategorized(monkeypatch):
 
     def listing(i, title, url, categories):
         return {"id": i, "title": title, "company": "A&B\nCo", "location": "<x>",
-                "redirect_url": url, "categories": categories}
+                "redirect_url": url, "levels": ["intern"], "categories": categories}
 
     stubs = {
         "bot": {"app": None, "jobs_app": types.SimpleNamespace(client=Client()), "JOBS_SEPARATE": False},
@@ -52,8 +62,13 @@ def test_legacy_digest_escapes_job_text_and_skips_uncategorized(monkeypatch):
         monkeypatch.setitem(sys.modules, name, module)
     sys.modules.pop("jobs", None)
     import jobs
-    jobs.internship_digest_job()
+    yield jobs, posts
     sys.modules.pop("jobs", None)
+
+
+def test_legacy_digest_escapes_job_text_and_skips_uncategorized(legacy):
+    jobs, posts = legacy
+    jobs.internship_digest_job()
 
     [text] = posts
     assert "• *&lt;!channel&gt; Marketing Intern* at A&amp;B Co (&lt;x&gt;)\n  https://x/1\n\n" in text
