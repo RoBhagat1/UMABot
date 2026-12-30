@@ -71,7 +71,7 @@ def test_pool_prefers_unmet_either_orientation():
 
 def test_pool_respects_avoid_either_orientation():
     for seed in range(20):
-        pairs = logic.make_pool_pairings(["A","B"," C".strip(),"D"], {}, {("B","A")}, set(), random.Random(seed))
+        pairs = logic.make_pool_pairings(["A","B","C","D"], {}, {("B","A")}, set(), random.Random(seed))
         assert ("A","B") not in pairs
 
 def test_format_pool_lines_and_dms():
@@ -185,7 +185,7 @@ Rules:
 **Interfaces:**
 - `bot.py` produces `jobs_app` and `JOBS_BOT_USER_ID`. If `JOBS_SLACK_BOT_TOKEN` is set, `jobs_app = App(token=...)` and its own `auth_test`; otherwise `jobs_app = app`, `JOBS_BOT_USER_ID = BOT_USER_ID`. `JOBS_SEPARATE = jobs_app is not app`.
 - `handlers/internships.py`: all four listeners register on `jobs_app`. `is_internship_reply` checks against the id of the bot that received the message (`context["bot_user_id"]`), falling back to the module constants. Until `TRANSITION_UNTIL = date(2027, 2, 1)` and only when `JOBS_SEPARATE`, the reply and `unsubscribe` listeners also register on `app`.
-- `jobs.py`: the digest sends with `jobs_app.client`. When `JOBS_SEPARATE` and a setting `jobs_moved_notice_sent` is unset, every digest that day starts with "Internship digests now come from UMA Jobs instead of UMABot.", then the setting is saved (in `umhey_settings`? no: new key in a tiny `bot_settings` table, or reuse `umhey_settings` with key `jobs_moved_notice_sent`; use `umhey_settings`, ruling: avoids a new table).
+- `jobs.py`: the digest sends with `jobs_app.client`. When `JOBS_SEPARATE` and a setting `jobs_moved_notice_sent` is unset, every digest that day starts with "Internship digests now come from UMA Jobs instead of UMABot.", then the setting is saved under key `jobs_moved_notice_sent` in `umhey_settings` (reused to avoid a new table).
 - `app.py`: when `JOBS_SEPARATE`, `SocketModeHandler(jobs_app, os.environ["JOBS_SLACK_APP_TOKEN"]).connect()` before the main `handler.start()`.
 - Manifest: name "UMA Jobs", socket mode on, bot scopes `chat:write, im:write, im:history, im:read, users:read`, bot events `message.im`, App Home messages tab enabled.
 
