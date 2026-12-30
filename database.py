@@ -120,6 +120,25 @@ def setup_database():
             user_id TEXT PRIMARY KEY,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );""",
+        """CREATE TABLE IF NOT EXISTS job_prefs (
+            user_id TEXT PRIMARY KEY,
+            levels TEXT[] NOT NULL,
+            fields TEXT[] NOT NULL,
+            keywords TEXT[] NOT NULL,
+            excludes TEXT[] NOT NULL,
+            active BOOLEAN NOT NULL DEFAULT TRUE,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );""",
+        """CREATE TABLE IF NOT EXISTS job_listings (
+            listing_id TEXT PRIMARY KEY,
+            title TEXT,
+            company TEXT,
+            location TEXT,
+            redirect_url TEXT,
+            levels TEXT[],
+            categories TEXT[],
+            fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );""",
     ]
     conn = None
     cur = None
