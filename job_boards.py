@@ -6,6 +6,16 @@ from urllib.parse import quote
 
 import requests
 
+from job_patterns import (
+    DESIGN_KEYWORDS_PATTERN,
+    FIELD_PATTERNS,
+    INTERN_PATTERN,
+    LEVEL_PATTERNS,
+    MARKETING_KEYWORDS_PATTERN,
+    NEW_GRAD_PATTERN,
+    PM_KEYWORDS_PATTERN,
+)
+
 COMPANY_BOARDS_PATH = os.path.join(os.path.dirname(__file__), "company_boards.json")
 GREENHOUSE_URL_TEMPLATE = "https://boards-api.greenhouse.io/v1/boards/{token}/jobs"
 LEVER_URL_TEMPLATE = "https://api.lever.co/v0/postings/{token}?mode=json"
@@ -29,56 +39,15 @@ WORKDAY_POSTED_AGE_HOURS = {
 }
 MIN_AGE_HOURS = 0
 MAX_AGE_HOURS = 24
-# Matches "intern", "interns", "internship", "internships" as whole words —
-# but not "internal", "international", "internet" (plain substring matching
-# on "intern" false-positives on those; this regex requires the match to end
-# at a word boundary, e.g. right after "intern" or right after "internship").
-INTERN_PATTERN = re.compile(r"\bintern(s|ship|ships)?\b", re.IGNORECASE)
-# New-grad-level roles never say "intern" — they use one of these instead.
-NEW_GRAD_PATTERN = re.compile(
-    r"\b(new grad(uate)?s?|recent grad(uate)?s?|early career|"
-    r"entry[- ]level|class of 20\d{2}|university grad(uate)?s?|"
-    r"campus hire)\b",
-    re.IGNORECASE,
-)
-# Marketing-adjacent title keywords — a strict "marketing" only match misses
-# real marketing-field roles titled things like "Communications Intern" or
-# "Promotion & Publicity Intern" that don't literally say "marketing".
-MARKETING_KEYWORDS_PATTERN = re.compile(
-    r"\b(marketing|brand|branding|communications?|public relations|"
-    r"social media|digital media|content|promotion|publicity|growth|"
-    r"campaign|creative|advertising)\b",
-    re.IGNORECASE,
-)
-PM_KEYWORDS_PATTERN = re.compile(
-    r"\b(product manager|product management|product owner|"
-    r"associate product manager|\bapm\b|technical product manager|"
-    r"product analyst)\b",
-    re.IGNORECASE,
-)
-DESIGN_KEYWORDS_PATTERN = re.compile(
-    r"\b(design|designer|ux|ui|user experience|user interface)\b",
-    re.IGNORECASE,
-)
-
 # Each category is a (field, level) pair. A title has to match both the
 # field's keyword pattern and the level's pattern to count — e.g. a
 # "marketing_intern" match needs a marketing-adjacent word AND "intern"
 # somewhere in the title. Adding a new field or level means adding it to
-# FIELD_PATTERNS/LEVEL_PATTERNS and one entry per new combination here — no
+# FIELD_PATTERNS/LEVEL_PATTERNS (job_patterns.py) and one entry per new combination here — no
 # schema change, since subscriptions are stored generically in
 # internship_subscriptions keyed by each category's "key" string. Order
 # matters: it's the order categories are asked about in the sequential
 # opt-in DM flow (see handlers/internships.py).
-FIELD_PATTERNS = {
-    "marketing": MARKETING_KEYWORDS_PATTERN,
-    "pm": PM_KEYWORDS_PATTERN,
-    "design": DESIGN_KEYWORDS_PATTERN,
-}
-LEVEL_PATTERNS = {
-    "intern": INTERN_PATTERN,
-    "newgrad": NEW_GRAD_PATTERN,
-}
 CATEGORIES = [
     {
         "key": "marketing_intern",
