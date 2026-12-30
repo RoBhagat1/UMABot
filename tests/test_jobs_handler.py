@@ -54,6 +54,16 @@ def h(monkeypatch):
     monkeypatch.setattr(mod.store, "save_prefs", save_prefs)
     monkeypatch.setattr(mod.store, "set_active", set_active)
     monkeypatch.setattr(mod.store, "latest_listings", lambda c: db["listings"])
+    db.update(launched=False, legacy=[], slept=[])
+
+    def mark_launched(c):
+        first = not db["launched"]
+        db["launched"] = True
+        return first
+    monkeypatch.setattr(mod.store, "is_launched", lambda c: db["launched"])
+    monkeypatch.setattr(mod.store, "mark_launched", mark_launched)
+    monkeypatch.setattr(mod.store, "legacy_subscriber_ids", lambda c: list(db["legacy"]))
+    monkeypatch.setattr(mod.time, "sleep", db["slept"].append)
     mod.db = db
     yield mod
     sys.modules.pop("handlers.jobs", None)
@@ -62,6 +72,7 @@ def h(monkeypatch):
 class Client:
     def __init__(self):
         self.opened, self.published, self.posts = [], [], []
+        self.updates = []
 
     def views_open(self, **k):
         self.opened.append(k)
@@ -74,6 +85,9 @@ class Client:
 
     def chat_postMessage(self, **k):
         self.posts.append(k)
+
+    def chat_update(self, **k):
+        self.updates.append(k)
 
 
 class Ack:
@@ -108,10 +122,10 @@ def submit(h, values, client, ack=None):
     return ack
 
 
-def dm(h, text, channel_type="im", **extra):
+def dm(h, text, channel_type="im", user="U1", client=None, **extra):
     said = []
-    message = {"channel_type": channel_type, "user": "U1", "text": text, **extra}
-    h.handle_jobs_command(message, lambda *a, **k: said.append(a[0] if a else k))
+    message = {"channel_type": channel_type, "user": user, "text": text, **extra}
+    h.handle_jobs_command(message, lambda *a, **k: said.append(a[0] if a else k), client or Client())
     return said
 
 
@@ -328,3 +342,192 @@ def test_channel_and_bot_messages_ignored(h, kwargs):
     assert dm(h, "jobs stop", **kwargs) == []
     assert h.db["prefs"]["U1"]["active"] is True
     assert not h.is_member_dm({"channel_type": "im", **kwargs})
+
+
+# --- admin commands ---
+
+ADMIN = "U05STUG8CRL"
+REFUSED = "Sorry, only the UMA Jobs admin can do that."
+COPY = (":briefcase: *UMA Jobs is back, and it's yours to customize.* Every day at noon, "
+        "get new internships and new-grad roles that match what *you* want: marketing, PM, "
+        "design, or your own keywords (legal, brand, sports...). Only on days with matches. "
+        "Tap below to set it up in 30 seconds.")
+LAUNCH_DM = ("UMA Jobs changed: set up your alerts to keep getting jobs. Pick your levels, "
+             "fields and your own keywords; you'll only hear from me on days with matches.")
+
+
+def admin(h, text, client=None):
+    return dm(h, text, user=ADMIN, client=client)
+
+
+def confirm(h, client, uid=ADMIN):
+    ack = Ack()
+    body = {"user": {"id": uid}, "container": {"channel_id": "D9", "message_ts": "1.2"}}
+    h.handle_launch_confirm(ack, body, client)
+    assert ack.calls == [{}]
+
+
+@pytest.mark.parametrize("text", ["jobs preview", "jobs launch",
+                                  "jobs announce <#C1|general> confirm"])
+def test_non_admin_is_refused(h, text):
+    client = Client()
+    assert dm(h, text, client=client) == [REFUSED]
+    assert not client.posts and not h.db["launched"] and not h.db["conns"]
+
+
+def test_preview_without_prefs(h):
+    assert admin(h, "jobs preview") == ["Fill out the form first: DM me `jobs`."]
+
+
+def test_preview_shows_digest_before_launch(h):
+    h.db["prefs"][ADMIN] = dict(PREFS)
+    h.db["listings"] = [LISTING]
+    assert admin(h, "jobs preview") == [h.format_digest([LISTING])]
+    assert not h.db["launched"]
+
+
+def test_preview_without_matches(h):
+    h.db["prefs"][ADMIN] = dict(PREFS)
+    assert admin(h, "jobs preview") == ["No matches in the latest run."]
+
+
+def test_launch_asks_for_confirmation_and_sends_nothing(h):
+    h.db["legacy"] = ["U2", "U3"]
+    client = Client()
+    reply = admin(h, "jobs launch", client)[0]
+    assert "2 current subscribers" in reply["text"]
+    button = buttons(reply["blocks"])[0]
+    assert button["action_id"] == "jobs_launch_confirm"
+    assert button["text"]["text"] == "Launch"
+    assert not client.posts and not h.db["launched"]
+
+
+def test_launch_when_already_launched(h):
+    h.db["launched"] = True
+    assert admin(h, "jobs launch") == ["Already launched."]
+
+
+def test_confirm_by_non_admin_is_refused(h):
+    h.db["legacy"] = ["U2"]
+    client = Client()
+    confirm(h, client, uid="U1")
+    assert [(p["channel"], p["text"]) for p in client.posts] == [("DU1", REFUSED)]
+    assert not h.db["launched"] and not client.updates
+
+
+def test_launch_dms_only_legacy_subscribers(h):
+    h.db["legacy"] = ["U2", "U3"]
+    h.db["prefs"]["U7"] = dict(PREFS)  # filled the form, never subscribed the old way
+    client = Client()
+    confirm(h, client)
+    assert [p["channel"] for p in client.posts] == ["DU2", "DU3", "D" + ADMIN]
+    first = client.posts[0]
+    assert first["text"] == LAUNCH_DM
+    assert first["blocks"][0]["text"]["text"] == LAUNCH_DM
+    assert buttons(first["blocks"])[0]["action_id"] == "jobs_open_form"
+    assert client.posts[-1]["text"] == "Launched. Sent 2 setup messages (0 failed)."
+    assert h.db["slept"] == [1.3]
+    assert client.updates == [{"channel": "D9", "ts": "1.2", "text": "Launching…", "blocks": []}]
+
+
+def test_launch_commits_before_the_first_dm(h):
+    h.db["legacy"] = ["U2"]
+    commits = []
+
+    class Watching(Client):
+        def chat_postMessage(self, **k):
+            commits.append(sum(c.commits for c in h.db["conns"]))
+            super().chat_postMessage(**k)
+    confirm(h, Watching())
+    assert commits[0] == 1
+    assert all(c.closed for c in h.db["conns"])
+
+
+def test_second_confirm_sends_no_dms(h):
+    h.db["legacy"] = ["U2"]
+    confirm(h, Client())
+    client = Client()
+    confirm(h, client)
+    assert [(p["channel"], p["text"]) for p in client.posts] == [("D" + ADMIN, "Already launched.")]
+
+
+def test_one_failed_dm_does_not_stop_the_rest(h):
+    h.db["legacy"] = ["U2", "U3", "U4"]
+
+    class Flaky(Client):
+        def chat_postMessage(self, **k):
+            if k["channel"] == "DU3":
+                raise RuntimeError("user gone")
+            super().chat_postMessage(**k)
+    client = Flaky()
+    confirm(h, client)
+    assert [p["channel"] for p in client.posts] == ["DU2", "DU4", "D" + ADMIN]
+    assert client.posts[-1]["text"] == "Launched. Sent 2 setup messages (1 failed)."
+
+
+def test_failed_button_update_still_launches(h):
+    h.db["legacy"] = ["U2"]
+
+    class NoUpdate(Client):
+        def chat_update(self, **k):
+            raise RuntimeError("nope")
+    client = NoUpdate()
+    confirm(h, client)
+    assert [p["channel"] for p in client.posts] == ["DU2", "D" + ADMIN]
+
+
+def test_failed_subscriber_load_does_not_use_up_the_launch(h, monkeypatch):
+    def boom(*a):
+        raise RuntimeError("db down")
+    monkeypatch.setattr(h.store, "legacy_subscriber_ids", boom)
+    client = Client()
+    confirm(h, client)
+    assert not h.db["launched"]
+    assert [p["text"] for p in client.posts] == [h.ERROR_TEXT]
+
+
+@pytest.mark.parametrize("text", ["jobs announce <#C1|general>", "jobs announce <#C1>",
+                                  "jobs announce <#C1|>"])
+def test_announce_without_confirm_only_previews(h, text):
+    client = Client()
+    reply = admin(h, text, client)[0]
+    assert COPY in reply and "Add `confirm` to post it." in reply
+    assert not client.posts
+
+
+@pytest.mark.parametrize("text", ["jobs announce", "jobs announce general confirm",
+                                  "jobs announce confirm", "jobs announce <@U1> confirm",
+                                  "jobs announce <#C1> don't confirm"])
+def test_announce_usage(h, text):
+    client = Client()
+    assert admin(h, text, client) == [h.ANNOUNCE_USAGE]
+    assert not client.posts
+
+
+@pytest.mark.parametrize("launched", [False, True])
+def test_announce_confirm_posts_with_button(h, launched):
+    h.db["launched"] = launched
+    client = Client()
+    assert admin(h, "jobs announce <#C1|general> confirm", client) == ["Posted."]
+    post = client.posts[0]
+    assert post["channel"] == "C1" and post["text"] == COPY
+    assert post["blocks"][0]["text"]["text"] == COPY
+    assert buttons(post["blocks"])[0]["action_id"] == "jobs_open_form"
+    assert buttons(post["blocks"])[0]["text"]["text"] == "Set up job alerts"
+
+
+class SlackError(Exception):
+    def __init__(self, code):
+        self.response = {"error": code}
+
+
+@pytest.mark.parametrize("code, expected", [
+    ("not_in_channel", "Invite UMA Jobs to that channel first (/invite @UMA Jobs)."),
+    ("channel_not_found", "Invite UMA Jobs to that channel first (/invite @UMA Jobs)."),
+    ("is_archived", "Sorry, something went wrong. Please try again."),
+])
+def test_announce_errors(h, code, expected):
+    class Refusing(Client):
+        def chat_postMessage(self, **k):
+            raise SlackError(code)
+    assert admin(h, "jobs announce <#C1> confirm", Refusing()) == [expected]

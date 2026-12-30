@@ -28,3 +28,23 @@ UMABot. (If you DM them to UMABot, it replies telling you to use UMA Jobs.)
 
 To undo: `fly secrets unset -a umabot-uma-berkeley JOBS_SLACK_BOT_TOKEN JOBS_SLACK_APP_TOKEN`
 and digests go back to UMABot.
+
+## v2: pick-your-own job alerts
+
+Nothing changes for members until you run `jobs launch`.
+
+1. In the UMA Jobs app settings (https://api.slack.com/apps), either:
+   - turn on **Interactivity** (Socket Mode needs no URL), turn on the **Home
+     tab** under **App Home**, and add the `app_home_opened` bot event under
+     **Event Subscriptions**; or
+   - open **App Manifest** and paste `docs/jobs-app-manifest.yml`.
+
+   Save, and reinstall if Slack asks.
+2. Test it: DM `jobs` to UMA Jobs, fill out the form, then DM `jobs preview`.
+   The preview uses the latest daily fetch, so it shows no matches before the
+   first noon run of the new code.
+3. DM `jobs launch` and click **Launch**. This switches the daily digest to the
+   new alerts and DMs current subscribers to set theirs up. It only runs once,
+   and `internship ask` / `internship announce` are retired afterwards.
+4. `/invite @UMA Jobs` to the channel, DM `jobs announce #channel` to preview,
+   then `jobs announce #channel confirm` to post.

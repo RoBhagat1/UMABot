@@ -6,6 +6,7 @@ from datetime import date
 
 from bot import app, jobs_app, JOBS_BOT_USER_ID, JOBS_SEPARATE
 from config import ADMIN_USER_ID
+import jobs_store as store
 from job_boards import CATEGORIES, CATEGORY_KEYS
 
 YES_PATTERN = re.compile(r"^\s*y(es)?\s*$", re.IGNORECASE)
@@ -32,6 +33,23 @@ def _all_workspace_user_ids(client):
 
 def _db_connect():
     return psycopg2.connect(os.environ.get("DATABASE_URL"))
+
+
+RETIRED_TEXT = "Use `jobs` now."
+
+
+def _jobs_launched():
+    """True once `jobs launch` has run. If that can't be checked, carry on as before."""
+    conn = None
+    try:
+        conn = _db_connect()
+        return store.is_launched(conn)
+    except Exception as error:
+        print(f"🔴 Error checking whether UMA Jobs v2 has launched: {error}")
+        return False
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 def _answered_categories_by_user(cur, user_ids):
@@ -98,6 +116,9 @@ def _get_pending_category(user_id):
 def handle_internship_ask_command(event, say, client, target_user_ids=None):
     if event['user'] != ADMIN_USER_ID:
         say("Sorry, only the designated admin can run internship ask.")
+        return
+    if _jobs_launched():
+        say(RETIRED_TEXT)
         return
 
     conn = None
@@ -233,6 +254,9 @@ def handle_internship_announce_command(message, say, client):
     if message['user'] != ADMIN_USER_ID:
         say("Sorry, only the designated admin can run internship announce.")
         return
+    if _jobs_launched():
+        say(RETIRED_TEXT)
+        return
 
     custom_text = re.sub(r"^internship announce", "", message['text'], flags=re.IGNORECASE).strip()
     text = custom_text or DEFAULT_ANNOUNCEMENT
@@ -290,6 +314,7 @@ def handle_internship_unsubscribe(message, say):
                 (user_id, category)
             )
         _clear_pending(cur, user_id)
+        store.set_active(conn, user_id, False)  # pauses v2 alerts too, if they have any
         conn.commit()
         say("You've been unsubscribed from all internship alerts.")
     except (Exception, psycopg2.DatabaseError) as error:
