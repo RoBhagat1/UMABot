@@ -25,11 +25,25 @@ def validate_prefs(levels, fields, keywords, excludes) -> Dict[str, str]:
         errors["level"] = "Pick at least one level."
     if not fields and not keywords:
         errors["fields"] = "Pick at least one field, or add your own keyword below."
-    if len(keywords) > MAX_KEYWORDS:
-        errors["keywords"] = f"Use up to {MAX_KEYWORDS} keywords."
-    elif any(len(k) > MAX_KEYWORD_LENGTH for k in keywords):
-        errors["keywords"] = f"Keep each keyword to {MAX_KEYWORD_LENGTH} characters or fewer."
+    for block_id, terms, plural, singular in (
+            ("keywords", keywords, "keywords", "keyword"),
+            ("excludes", excludes, "exclude words", "exclude word")):
+        error = _terms_error(terms, plural, singular)
+        if error:
+            errors[block_id] = error
     return errors
+
+
+def _terms_error(terms, plural, singular):
+    if len(terms) > MAX_KEYWORDS:
+        return f"Use up to {MAX_KEYWORDS} {plural}."
+    if any(len(t) > MAX_KEYWORD_LENGTH for t in terms):
+        return f"Keep each {singular} to {MAX_KEYWORD_LENGTH} characters or fewer."
+    for term in terms:
+        # Something like "-" would match nearly every title.
+        if not re.search(r"[^\W_]", term):
+            return f"{plural.capitalize()} need at least one letter or number: {term}"
+    return None
 
 
 def _contains_term(text, terms):

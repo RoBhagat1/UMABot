@@ -1,3 +1,4 @@
+import pathlib
 import sys
 import types
 
@@ -55,6 +56,7 @@ def h(monkeypatch):
     monkeypatch.setattr(mod.store, "set_active", set_active)
     monkeypatch.setattr(mod.store, "latest_listings", lambda c: db["listings"])
     db.update(launched=False, legacy=[], slept=[])
+    monkeypatch.setattr(mod.store, "pref_user_ids", lambda c: set(db["prefs"]), raising=False)
 
     def mark_launched(c):
         first = not db["launched"]
@@ -317,6 +319,7 @@ def test_jobs_without_prefs_offers_setup(h):
 
 @pytest.mark.parametrize("text", ["jobs stop", "Jobs Stop."])
 def test_jobs_stop_pauses(h, text):
+    h.db["launched"] = True
     h.db["prefs"]["U1"] = dict(PREFS)
     assert dm(h, text) == ["Alerts paused. DM me `jobs` to turn them back on."]
     assert h.db["prefs"]["U1"]["active"] is False
@@ -324,6 +327,7 @@ def test_jobs_stop_pauses(h, text):
 
 
 def test_jobs_stop_without_prefs_offers_setup(h):
+    h.db["launched"] = True
     reply = dm(h, "jobs stop")[0]
     assert reply["text"] == "You haven't set up job alerts yet."
 
@@ -425,7 +429,7 @@ def test_launch_dms_only_legacy_subscribers(h):
     assert first["text"] == LAUNCH_DM
     assert first["blocks"][0]["text"]["text"] == LAUNCH_DM
     assert buttons(first["blocks"])[0]["action_id"] == "jobs_open_form"
-    assert client.posts[-1]["text"] == "Launched. Sent 2 setup messages (0 failed)."
+    assert client.posts[-1]["text"] == "Launched. Sent 2 setup messages (0 failed, 0 already set up)."
     assert h.db["slept"] == [1.3]
     assert client.updates == [{"channel": "D9", "ts": "1.2", "text": "Launching…", "blocks": []}]
 
@@ -462,7 +466,7 @@ def test_one_failed_dm_does_not_stop_the_rest(h):
     client = Flaky()
     confirm(h, client)
     assert [p["channel"] for p in client.posts] == ["DU2", "DU4", "D" + ADMIN]
-    assert client.posts[-1]["text"] == "Launched. Sent 2 setup messages (1 failed)."
+    assert client.posts[-1]["text"] == "Launched. Sent 2 setup messages (1 failed, 0 already set up)."
 
 
 def test_failed_button_update_still_launches(h):
@@ -531,3 +535,76 @@ def test_announce_errors(h, code, expected):
         def chat_postMessage(self, **k):
             raise SlackError(code)
     assert admin(h, "jobs announce <#C1> confirm", Refusing()) == [expected]
+
+
+# --- final review fixes ---
+
+OLD_DIGEST_NOTE = "To stop the current daily internship digest, DM me `internship unsubscribe`."
+
+
+def test_jobs_stop_before_launch_mentions_the_old_digest(h):
+    h.db["prefs"]["U1"] = dict(PREFS)
+    assert dm(h, "jobs stop") == [f"{h.PAUSED_TEXT}\n{OLD_DIGEST_NOTE}"]
+    assert h.db["prefs"]["U1"]["active"] is False
+
+
+def test_jobs_stop_before_launch_without_prefs_mentions_the_old_digest(h):
+    reply = dm(h, "jobs stop")[0]
+    assert reply["text"] == f"{h.NOT_SET_UP_TEXT}\n{OLD_DIGEST_NOTE}"
+    assert OLD_DIGEST_NOTE in str(reply["blocks"])
+    assert buttons(reply["blocks"])[0]["action_id"] == "jobs_open_form"
+
+
+def test_launch_skips_subscribers_who_already_set_up(h):
+    h.db["legacy"] = ["U2", "U3", "U4"]
+    h.db["prefs"]["U3"] = {**PREFS, "active": False}
+    client = Client()
+    confirm(h, client)
+    assert [p["channel"] for p in client.posts] == ["DU2", "DU4", "D" + ADMIN]
+    assert client.posts[-1]["text"] == "Launched. Sent 2 setup messages (0 failed, 1 already set up)."
+    assert h.db["slept"] == [1.3]
+
+
+def test_launch_flags_itself_running_and_logs_each_dm(h, capsys):
+    h.db["legacy"] = ["U2", "U3"]
+    running = []
+
+    class Watching(Client):
+        def chat_postMessage(self, **k):
+            running.append(h.LAUNCH_RUNNING.is_set())
+            if k["channel"] == "DU3":
+                raise RuntimeError("user gone")
+            super().chat_postMessage(**k)
+    confirm(h, Watching())
+    assert running == [True, True, True]  # both DMs and the report
+    assert not h.LAUNCH_RUNNING.is_set()
+    out = capsys.readouterr().out
+    assert "Launch DM sent to U2" in out and "Launch DM sent to U3" not in out
+
+
+def test_launch_flag_is_cleared_if_the_loop_dies(h, monkeypatch):
+    h.db["legacy"] = ["U2", "U3"]
+
+    def boom(seconds):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(h.time, "sleep", boom)
+    with pytest.raises(KeyboardInterrupt):
+        confirm(h, Client())
+    assert not h.LAUNCH_RUNNING.is_set()
+
+
+def test_restart_waits_while_launch_is_running(h, monkeypatch):
+    exits = []
+    monkeypatch.setattr(h.os, "_exit", exits.append)
+    h.LAUNCH_RUNNING.set()
+    h.restart_unless_launching()
+    assert exits == []
+    h.LAUNCH_RUNNING.clear()
+    h.restart_unless_launching()
+    assert exits == [1]
+
+
+def test_app_schedules_the_guarded_restart():
+    source = (pathlib.Path(__file__).parent.parent / "app.py").read_text()
+    assert "add_job(restart_unless_launching, 'interval', hours=4)" in source
+    assert "os._exit(1)" not in source

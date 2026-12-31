@@ -36,6 +36,8 @@ def _db_connect():
 
 
 RETIRED_TEXT = "Use `jobs` now."
+SETUP_TEXT = "UMA Jobs changed: DM me `jobs` to set up your alerts."
+SETUP_FROM_UMABOT_TEXT = "UMA Jobs changed: DM UMA Jobs `jobs` to set up your alerts."
 
 
 def _jobs_launched():
@@ -185,10 +187,35 @@ def is_internship_reply(message):
     return _get_pending_category(message['user']) is not None
 
 
-def handle_internship_reply(message, say):
+def _drop_old_prompt(user_id, say, reply):
+    """After launch, a yes/no would sign them up for alerts that no longer send."""
+    conn = None
+    cur = None
+    try:
+        conn = _db_connect()
+        cur = conn.cursor()
+        _clear_pending(cur, user_id)
+        conn.commit()
+        say(reply)
+    except (Exception, psycopg2.DatabaseError) as error:
+        print(f"🔴 Error clearing the old internship prompt for {user_id}: {error}")
+        say("Sorry, something went wrong. Please try again.")
+    finally:
+        if cur is not None:
+            cur.close()
+        if conn is not None:
+            conn.close()
+
+
+def handle_internship_reply(message, say, context=None):
     user_id = message['user']
     text = message['text']
     status = "subscribed" if YES_PATTERN.match(text) else "declined"
+    if _jobs_launched():
+        # UMABot shares this handler during the transition and can't take `jobs`.
+        on_umabot = JOBS_SEPARATE and (context or {}).get("bot_user_id") != JOBS_BOT_USER_ID
+        _drop_old_prompt(user_id, say, SETUP_FROM_UMABOT_TEXT if on_umabot else SETUP_TEXT)
+        return
 
     conn = None
     cur = None

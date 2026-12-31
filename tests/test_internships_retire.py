@@ -27,6 +27,9 @@ def hi(monkeypatch):
         def execute(self, sql, args=None):
             db["sql"].append(" ".join(sql.split()))
 
+        def fetchone(self):
+            return ("marketing_intern",) if "SELECT pending_category" in db["sql"][-1] else None
+
         def fetchall(self):
             return [("U2",)] if "SELECT DISTINCT user_id" in db["sql"][-1] else []
 
@@ -118,3 +121,36 @@ def test_unsubscribe_also_pauses_v2_alerts(hi, launched):
     assert [a[:2] for a in hi.db["active"]] == [("U2", False)]
     assert any("'declined'" in sql for sql in hi.db["sql"])
     assert hi.db["conns"][-1].commits == 1 and hi.db["active"][0][2] == 0
+
+
+SETUP_TEXT = "UMA Jobs changed: DM me `jobs` to set up your alerts."
+
+
+@pytest.mark.parametrize("answer", ["yes", "no"])
+def test_old_prompt_after_launch_is_dropped(hi, answer):
+    hi.db["launched"] = True
+    said = []
+    hi.handle_internship_reply({"user": "U2", "text": answer}, said.append)
+    assert said == [SETUP_TEXT]
+    assert any(sql.startswith("DELETE FROM internship_ask_pending") for sql in hi.db["sql"])
+    assert not any("internship_subscriptions" in sql for sql in hi.db["sql"])
+    assert sum(c.commits for c in hi.db["conns"]) == 1
+    assert all(c.closed for c in hi.db["conns"])
+
+
+def test_old_prompt_after_launch_on_umabot_points_to_uma_jobs(hi, monkeypatch):
+    hi.db["launched"] = True
+    monkeypatch.setattr(hi, "JOBS_SEPARATE", True)
+    monkeypatch.setattr(hi, "JOBS_BOT_USER_ID", "UJOBS")
+    for bot_user, expected in (("UMAIN", "UMA Jobs changed: DM UMA Jobs `jobs` to set up your alerts."),
+                               ("UJOBS", SETUP_TEXT)):
+        said = []
+        hi.handle_internship_reply({"user": "U2", "text": "yes"}, said.append,
+                                   {"bot_user_id": bot_user})
+        assert said == [expected]
+
+
+def test_reply_before_launch_still_subscribes(hi):
+    said = []
+    hi.handle_internship_reply({"user": "U2", "text": "yes"}, said.append)
+    assert said == ["You're subscribed to marketing alerts! 🎉"]

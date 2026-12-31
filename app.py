@@ -13,6 +13,7 @@ import handlers.internships  # noqa: F401 — registers @app listeners
 import handlers.jobs  # noqa: F401 — registers @jobs_app listeners
 import handlers.umhey  # noqa: F401 — registers @app listeners
 from handlers.umhey import umhey_reminder_job
+from handlers.jobs import restart_unless_launching
 
 if __name__ == "__main__":
     setup_database()
@@ -31,7 +32,7 @@ if __name__ == "__main__":
     # a schedule guarantees the connection gets refreshed periodically
     # rather than staying silently dead until someone notices and manually
     # restarts it.
-    scheduler.add_job(lambda: os._exit(1), 'interval', hours=4)
+    scheduler.add_job(restart_unless_launching, 'interval', hours=4)
     scheduler.start()
     print("⏰ Scheduler started. All jobs are scheduled.")
 

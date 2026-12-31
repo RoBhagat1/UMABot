@@ -118,3 +118,24 @@ def test_format_prefs():
         "New grad roles matching your keywords: legal. Alerts: paused."
     )
     assert format_prefs(prefs(fields=["design"])) == "Internships in design. Alerts: on."
+
+
+def test_validate_caps_excludes():
+    many = [f"k{i}" for i in range(16)]
+    assert validate_prefs(["intern"], ["pm"], [], many) == {"excludes": "Use up to 15 exclude words."}
+    assert validate_prefs(["intern"], ["pm"], [], ["x" * 41]) == {
+        "excludes": "Keep each exclude word to 40 characters or fewer."}
+    assert validate_prefs(["intern"], ["pm"], [], many[:15]) == {}
+    assert validate_prefs(["intern"], ["pm"], [], ["x" * 40]) == {}
+
+
+@pytest.mark.parametrize("term", ["-", "&&", "_"])
+def test_validate_rejects_terms_without_a_letter_or_number(term):
+    assert validate_prefs(["intern"], [], ["legal", term], []) == {
+        "keywords": f"Keywords need at least one letter or number: {term}"}
+    assert validate_prefs(["intern"], ["pm"], [], [term]) == {
+        "excludes": f"Exclude words need at least one letter or number: {term}"}
+
+
+def test_validate_allows_terms_with_punctuation():
+    assert validate_prefs(["intern"], [], ["c++", "r&d", "3d"], ["-ish"]) == {}

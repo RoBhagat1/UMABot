@@ -102,3 +102,25 @@ def test_legacy_subscriber_ids_only_reads_subscribed():
     sql = conn.sql[0][0]
     assert sql.startswith("SELECT DISTINCT user_id FROM internship_subscriptions")
     assert "status = 'subscribed'" in sql
+
+
+def test_sent_listing_ids():
+    conn = Conn(results=[[("a",), ("b",)]])
+    assert store.sent_listing_ids(conn) == {"a", "b"}
+    assert conn.sql[0][0] == "SELECT listing_id FROM sent_internship_listings"
+
+
+def test_mark_sent_ignores_repeats_without_committing():
+    conn = Conn()
+    store.mark_sent(conn, ["a", "b"])
+    assert conn.sql == [
+        ("INSERT INTO sent_internship_listings (listing_id) VALUES (%s) ON CONFLICT DO NOTHING", ("a",)),
+        ("INSERT INTO sent_internship_listings (listing_id) VALUES (%s) ON CONFLICT DO NOTHING", ("b",)),
+    ]
+    assert conn.commits == 0
+
+
+def test_pref_user_ids_includes_paused():
+    conn = Conn(results=[[("U1",), ("U2",)]])
+    assert store.pref_user_ids(conn) == {"U1", "U2"}
+    assert conn.sql[0][0] == "SELECT user_id FROM job_prefs"

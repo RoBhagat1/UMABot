@@ -1,6 +1,7 @@
 """UMA Jobs v2, member side: the alerts form, the Home tab and the `jobs` DM commands."""
 import os
 import re
+import threading
 import time
 
 import psycopg2
@@ -42,6 +43,17 @@ ANNOUNCE_USAGE = ("Usage: `jobs announce #channel` to preview, "
 INVITE_FIRST_TEXT = "Invite UMA Jobs to that channel first (/invite @UMA Jobs)."
 CHANNEL_PATTERN = re.compile(r"<#(C[A-Z0-9]+)(?:\|[^>]*)?>")
 SECONDS_BETWEEN_DMS = 1.3  # stays under Slack's rate limit for posting
+OLD_DIGEST_STOP_TEXT = ("To stop the current daily internship digest, DM me "
+                        "`internship unsubscribe`.")
+LAUNCH_RUNNING = threading.Event()  # set while launch DMs are going out
+
+
+def restart_unless_launching():
+    """The scheduled restart (see app.py). Launch can't be rerun, so don't cut it off."""
+    if LAUNCH_RUNNING.is_set():
+        print("--- Skipping the scheduled restart: launch DMs are still going out ---")
+        return
+    os._exit(1)
 
 
 def _connect():
@@ -237,8 +249,11 @@ def is_member_dm(message):
             and message.get("subtype") != "bot_message")
 
 
-def _reply_summary(say, prefs):
+def _reply_summary(say, prefs, note=""):
     text, blocks = _summary_blocks(prefs)
+    if note:
+        text += f"\n{note}"
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": note}})
     say(text=text, blocks=blocks)
 
 
@@ -251,12 +266,18 @@ def _stop_alerts(message, say, client):
     try:
         found = store.set_active(conn, message["user"], False)
         conn.commit()
+        try:
+            launched = store.is_launched(conn)
+        except Exception as error:
+            print(f"🔴 Error checking whether UMA Jobs v2 has launched: {error}")
+            launched = False
     finally:
         conn.close()
+    note = "" if launched else OLD_DIGEST_STOP_TEXT
     if found:
-        say(PAUSED_TEXT)
+        say(f"{PAUSED_TEXT}\n{note}" if note else PAUSED_TEXT)
     else:
-        _reply_summary(say, None)
+        _reply_summary(say, None, note)
 
 
 def _show_help(message, say, client):
@@ -325,6 +346,7 @@ def handle_launch_confirm(ack, body, client):
         try:
             # Load first, so a failed read can't use up the one launch.
             subscribers = store.legacy_subscriber_ids(conn)
+            set_up = store.pref_user_ids(conn)
             first_time = store.mark_launched(conn)
             conn.commit()
         finally:
@@ -337,26 +359,33 @@ def handle_launch_confirm(ack, body, client):
         _send_dm(client, uid, ALREADY_LAUNCHED_TEXT)
         return
 
+    LAUNCH_RUNNING.set()
     try:
-        client.chat_update(channel=body["container"]["channel_id"],
-                           ts=body["container"]["message_ts"], text="Launching…", blocks=[])
-    except Exception as error:
-        print(f"🔴 Error removing the Launch button: {error}")
-
-    sent, failed = 0, 0
-    for index, subscriber in enumerate(subscribers):
-        if index:
-            time.sleep(SECONDS_BETWEEN_DMS)
         try:
-            dm = client.conversations_open(users=subscriber)
-            client.chat_postMessage(
-                channel=dm["channel"]["id"], text=LAUNCH_DM_TEXT,
-                blocks=_message_blocks(LAUNCH_DM_TEXT, "Set up job alerts"))
-            sent += 1
+            client.chat_update(channel=body["container"]["channel_id"],
+                               ts=body["container"]["message_ts"], text="Launching…", blocks=[])
         except Exception as error:
-            failed += 1
-            print(f"🔴 Error sending the launch DM to {subscriber}: {error}")
-    _send_dm(client, uid, f"Launched. Sent {sent} setup messages ({failed} failed).")
+            print(f"🔴 Error removing the Launch button: {error}")
+
+        waiting = [subscriber for subscriber in subscribers if subscriber not in set_up]
+        sent, failed = 0, 0
+        for index, subscriber in enumerate(waiting):
+            if index:
+                time.sleep(SECONDS_BETWEEN_DMS)
+            try:
+                dm = client.conversations_open(users=subscriber)
+                client.chat_postMessage(
+                    channel=dm["channel"]["id"], text=LAUNCH_DM_TEXT,
+                    blocks=_message_blocks(LAUNCH_DM_TEXT, "Set up job alerts"))
+                sent += 1
+                print(f"--- Launch DM sent to {subscriber} ---")
+            except Exception as error:
+                failed += 1
+                print(f"🔴 Error sending the launch DM to {subscriber}: {error}")
+        _send_dm(client, uid, f"Launched. Sent {sent} setup messages ({failed} failed, "
+                              f"{len(subscribers) - len(waiting)} already set up).")
+    finally:
+        LAUNCH_RUNNING.clear()
 
 
 @_admin_only

@@ -26,6 +26,7 @@ def d(monkeypatch):
         listings=[LEGAL, MARKETING], launched=True, prefs={"U1": prefs()},
         subscriptions=[("S1", "marketing_intern")], posts=[], replaced=[], sql=[],
         events=[], fail_dm=set(), replace_error=None, launched_error=None,
+        sent=set(), sent_error=None,
     )
 
     class Client:
@@ -46,6 +47,12 @@ def d(monkeypatch):
         def execute(self, sql, args=None):
             env.sql.append((sql, args))
             self.rows = env.subscriptions if "FROM internship_subscriptions" in sql else []
+            if "FROM sent_internship_listings" in sql:
+                if env.sent_error:
+                    raise env.sent_error
+                self.rows = [(i,) for i in sorted(env.sent)]
+            if sql.startswith("INSERT INTO sent_internship"):
+                env.sent.add(args[0])
 
         def fetchall(self): return self.rows
         def fetchone(self): return self.rows[0] if self.rows else None
@@ -53,7 +60,7 @@ def d(monkeypatch):
 
     class Conn:
         def cursor(self): return Cursor()
-        def commit(self): pass
+        def commit(self): env.events.append("commit")
         def rollback(self): env.events.append("rollback")
         def close(self): env.events.append("close")
 
@@ -103,10 +110,31 @@ def test_launched_sends_only_matching_jobs(d):
     assert d.replaced == [[LEGAL, MARKETING]]
 
 
-def test_launched_ignores_old_subscriptions_and_sent_ids(d):
+def test_launched_skips_sent_ids_and_records_new_ones(d):
+    d.prefs = {"U1": prefs(fields=["marketing"])}
+    d.sent = {"1"}
     d.run()
-    assert [channel for channel, _ in d.posts] == ["DU1"]
-    assert d.sql == []
+    [(channel, text)] = d.posts  # old category subscriber S1 gets nothing
+    assert channel == "DU1"
+    assert "Marketing Intern" in text and "Legal Intern" not in text
+    assert not any("internship_subscriptions" in sql for sql, _ in d.sql)
+    assert [a for sql, a in d.sql if sql.startswith("INSERT INTO sent_internship")] == [("2",)]
+    assert "commit" in d.events
+    assert d.replaced == [[LEGAL, MARKETING]]  # the full list, for the count and preview
+
+
+def test_launched_does_not_resend_a_job_the_next_day(d):
+    d.run()
+    d.run()
+    assert len(d.posts) == 1
+    assert d.replaced == [[LEGAL, MARKETING]] * 2
+
+
+def test_launched_sends_nothing_if_sent_ids_cannot_be_read(d):
+    d.sent_error = RuntimeError("db down")
+    d.run()
+    assert d.posts == []
+    assert d.events[-1] == "close"
 
 
 def test_launched_without_matches_sends_nothing(d):
@@ -140,7 +168,7 @@ def test_failed_replace_rolls_back_and_still_sends(d, launched):
     d.launched = launched
     d.replace_error = RuntimeError("no table")
     d.run()
-    assert d.events[:4] == ["replace", "rollback", "is_launched", "close"]
+    assert [e for e in d.events if e != "commit"][:4] == ["replace", "rollback", "is_launched", "close"]
     assert len(d.posts) == 1
 
 

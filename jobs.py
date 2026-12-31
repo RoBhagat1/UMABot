@@ -145,6 +145,11 @@ def internship_digest_job():
         launched = store.is_launched(conn)
         if launched:
             prefs_by_user = store.active_prefs(conn)
+            # Recorded before sending: if this fails we send nothing, never twice.
+            sent_ids = store.sent_listing_ids(conn)
+            unsent = [listing for listing in listings if listing["id"] not in sent_ids]
+            store.mark_sent(conn, [listing["id"] for listing in unsent])
+            conn.commit()
         else:
             new_listings, subscriptions_by_user, moved_notice = _load_legacy_digest(conn, listings)
     except Exception as error:
@@ -155,7 +160,7 @@ def internship_digest_job():
             conn.close()
 
     if launched:
-        _send_v2_digests(listings, prefs_by_user)
+        _send_v2_digests(unsent, prefs_by_user)
     else:
         _send_legacy_digests(new_listings, subscriptions_by_user, moved_notice)
     print("--- Internship Digest Job Finished ---")

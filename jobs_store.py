@@ -1,7 +1,7 @@
 """Postgres access for UMA Jobs v2. Every function takes an open psycopg2 connection.
 
-Only replace_listings commits; callers commit after save_prefs, set_active and
-mark_launched.
+Only replace_listings commits; callers commit after save_prefs, set_active,
+mark_sent and mark_launched.
 """
 from typing import Dict, List, Optional
 
@@ -53,6 +53,13 @@ def active_prefs(conn) -> Dict[str, dict]:
         return {row[0]: dict(zip(PREF_COLUMNS, row[1:])) for row in cur.fetchall()}
 
 
+def pref_user_ids(conn) -> set:
+    """Everyone who has filled out the form, paused or not."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT user_id FROM job_prefs")
+        return {row[0] for row in cur.fetchall()}
+
+
 def replace_listings(conn, listings):
     """Swaps job_listings for this run's listings in one transaction."""
     with conn.cursor() as cur:
@@ -75,6 +82,22 @@ def latest_listings(conn) -> List[dict]:
             "FROM job_listings"
         )
         return [dict(zip(LISTING_KEYS, row)) for row in cur.fetchall()]
+
+
+def sent_listing_ids(conn) -> set:
+    """Ids already covered by an earlier digest, old or new."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT listing_id FROM sent_internship_listings")
+        return {row[0] for row in cur.fetchall()}
+
+
+def mark_sent(conn, ids):
+    with conn.cursor() as cur:
+        for listing_id in ids:
+            cur.execute(
+                "INSERT INTO sent_internship_listings (listing_id) VALUES (%s) ON CONFLICT DO NOTHING",
+                (listing_id,),
+            )
 
 
 def is_launched(conn) -> bool:
